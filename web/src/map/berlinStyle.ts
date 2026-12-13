@@ -47,12 +47,17 @@ export function buildBerlinStyle(t: Theme): StyleSpecification {
 // Last applied values per map, so a minute tick only touches what changed.
 // Keyed by the map's internal Style object, so a setStyle() starts from a clean slate.
 const applied = new WeakMap<object, Map<string, string>>();
-const styleKey = (map: maplibregl.Map): object => (map as unknown as { style?: object }).style ?? map;
+export const styleKey = (map: maplibregl.Map): object => (map as unknown as { style?: object }).style ?? map;
+const themes = new WeakMap<object, Theme>();
+
+/** The theme last applied to the map's current style (null before the first applyBerlinTheme). */
+export const appliedTheme = (map: maplibregl.Map): Theme | null => themes.get(styleKey(map)) ?? null;
 
 /** Live-update an already loaded Living Berlin style to a theme. No-op for foreign styles. */
 export function applyBerlinTheme(map: maplibregl.Map, t: Theme): void {
   if (!map.getLayer('building-3d') || !map.getLayer('road-motor')) return; // not our style
   const sk = styleKey(map);
+  themes.set(sk, t);
   let seen = applied.get(sk);
   if (!seen) applied.set(sk, (seen = new Map()));
   const set = (key: string, value: unknown, fn: () => void) => {

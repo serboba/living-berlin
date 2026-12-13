@@ -95,8 +95,11 @@ function onPick(clicked: PickingInfo) {
 }
 
 // ---------- lighting: real sun + live weather ----------
-const relight = () => { if (map.isStyleLoaded()) { applyTimeOfDay(map, new Date(), grade()); applyFocus(map, focus.get()); } };
+// isStyleLoaded() is false while any tile is loading (almost always on this animated map), so track the style itself.
+let styleReady = false;
+const relight = () => { if (styleReady) { applyTimeOfDay(map, new Date(), grade()); applyFocus(map, focus.get()); } };
 map.on('style.load', () => {
+  styleReady = true;
   applyTimeOfDay(map, new Date(), grade());
   applyFocus(map, focus.get());
   controllers.forEach((c) => c.onStyleLoad?.(map));
@@ -139,7 +142,7 @@ function setFocus(f: FocusId) {
     for (const c of controllers) c.setVisible(c.id === 'atmosphere' ? restoreVisible.has(c.id) : view.layers.includes(c.id));
   }
   controllers.forEach((c) => c.setFocus?.(f));
-  if (map.isStyleLoaded()) applyFocus(map, f);
+  if (styleReady) applyFocus(map, f);
   hud.showSelection(null);
 }
 focus.on(setFocus);

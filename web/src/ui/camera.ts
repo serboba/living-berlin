@@ -1,7 +1,6 @@
-// Camera bar: cinematic presets, orbit tour, 2D/3D, zoom and compass; plus the follow-cam loop.
+// Camera: cinematic presets, fly-through (slow orbit), 2D/3D and north reset; plus the follow-cam loop.
 import type maplibregl from 'maplibre-gl';
-import { h, reducedMotion, setText } from './dom.ts';
-import { icon } from './icons.ts';
+import { h, reducedMotion } from './dom.ts';
 import type { CameraPreset } from './types.ts';
 
 export const PRESETS: CameraPreset[] = [
@@ -18,42 +17,33 @@ export const PRESETS: CameraPreset[] = [
 const TOUR_DEG_PER_S = 2.4;
 const TOUR_RESUME_MS = 5000;
 
-/** focusOffset: where the followed object should sit, in px from the canvas centre (e.g. above a bottom sheet). */
-export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: boolean) => void; focusOffset?: () => [number, number] }) {
-  // ---------- views popover ----------
-  const viewName = h('span', { class: 'lb-views-name', text: 'Views' });
-  const viewsBtn = h('button', { class: 'lb-cbtn lb-cbtn--views', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'lb-views', title: 'Camera views (1–8)' },
-    icon('views'), viewName, icon('chevron', 'lb-ic lb-ic--chev'));
+/** Camera controls (no chrome of their own: the rail's "More" menu shows them) plus the follow-cam loop.
+ *  focusOffset: where the followed object should sit, in px from the canvas centre (e.g. above a bottom sheet). */
+export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: boolean) => void; focusOffset?: () => [number, number]; onPick?: () => void }) {
+  const changeCbs: (() => void)[] = [];
+  const changed = () => changeCbs.forEach((cb) => cb());
+
+  // ---------- "Fly to" list ----------
   const list = h('ul', { class: 'lb-views-list', role: 'list' }, ...PRESETS.map((p) =>
-    h('li', {}, h('button', { class: 'lb-view', type: 'button', 'data-key': p.key, onclick: () => { go(p); closeViews(); } },
+    h('li', {}, h('button', { class: 'lb-view', type: 'button', 'data-key': p.key, onclick: () => { go(p); opts.onPick?.(); } },
       h('kbd', { text: p.key }), h('span', { class: 'lb-view-name', text: p.name }), h('span', { class: 'lb-view-area', text: p.area })))));
-  const views = h('div', { class: 'lb-views lb-glass', id: 'lb-views', hidden: true }, h('div', { class: 'lb-views-title', text: 'Fly to' }), list);
-  const openViews = () => { views.hidden = false; viewsBtn.setAttribute('aria-expanded', 'true'); (list.querySelector('button.is-current') as HTMLElement ?? list.querySelector('button'))?.focus(); };
-  const closeViews = (focus = false) => { if (views.hidden) return; views.hidden = true; viewsBtn.setAttribute('aria-expanded', 'false'); if (focus) viewsBtn.focus(); };
-  viewsBtn.addEventListener('click', () => (views.hidden ? openViews() : closeViews()));
   list.addEventListener('keydown', (e) => {
     const btns = [...list.querySelectorAll<HTMLButtonElement>('button')];
     const i = btns.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
   });
-  document.addEventListener('pointerdown', (e) => { if (!views.hidden && !views.contains(e.target as Node) && !viewsBtn.contains(e.target as Node)) closeViews(); });
 
-  // ---------- buttons ----------
-  const tourBtn = h('button', { class: 'lb-cbtn', type: 'button', 'aria-pressed': 'false', title: 'Orbit tour (T)' }, icon('orbit'), h('span', { class: 'lb-cbtn-label', text: 'Tour' }));
-  const dimBtn = h('button', { class: 'lb-cbtn', type: 'button', title: 'Switch between 2D and 3D' }, icon('square'), h('span', { class: 'lb-cbtn-label', text: '2D' }));
-  const zin = h('button', { class: 'lb-cbtn lb-cbtn--icon', type: 'button', 'aria-label': 'Zoom in', title: 'Zoom in' }, icon('plus'));
-  const zout = h('button', { class: 'lb-cbtn lb-cbtn--icon', type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out' }, icon('minus'));
-  const tpl = document.createElement('template');
-  tpl.innerHTML = '<svg class="lb-needle" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.2"/><path d="M12 3.6l3 8.4h-6z" class="n"/><path d="M12 20.4l3-8.4h-6z" class="s"/></svg>';
-  const needle = tpl.content.firstElementChild as SVGSVGElement;
-  const compass = h('button', { class: 'lb-cbtn lb-cbtn--icon lb-compass', type: 'button', 'aria-label': 'Reset bearing to north', title: 'Reset north' }, needle);
-
-  const el = h('div', { class: 'lb-camera' },
-    views,
-    h('div', { class: 'lb-camera-bar lb-glass', role: 'toolbar', 'aria-label': 'Camera' },
-      viewsBtn, h('span', { class: 'lb-sep' }), tourBtn, dimBtn, h('span', { class: 'lb-sep' }), zout, zin, compass),
-  );
+  /** A compass needle that tracks bearing and pitch (several copies may be shown). */
+  const needles: SVGSVGElement[] = [];
+  const makeNeedle = () => {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = '<svg class="lb-needle" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.2"/><path d="M12 3.6l3 8.4h-6z" class="n"/><path d="M12 20.4l3-8.4h-6z" class="s"/></svg>';
+    const n = tpl.content.firstElementChild as SVGSVGElement;
+    needles.push(n);
+    sync();
+    return n;
+  };
 
   // ---------- state ----------
   let current: CameraPreset | null = null;
@@ -66,7 +56,6 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
 
   const setCurrent = (p: CameraPreset | null) => {
     current = p;
-    setText(viewName, p ? p.name : 'Views');
     list.querySelectorAll('button').forEach((b) => b.classList.toggle('is-current', b.dataset.key === p?.key));
   };
 
@@ -78,31 +67,28 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
     setCurrent(p);
   }
 
+  /** Fly-through: a slow orbit around the current view (keyboard T). */
   const setTour = (on: boolean) => {
     touring = on;
-    tourBtn.setAttribute('aria-pressed', String(on));
-    tourBtn.classList.toggle('is-on', on);
     tourPausedUntil = 0;
+    changed();
   };
-  tourBtn.addEventListener('click', () => setTour(!touring));
 
-  const sync2d = () => {
+  let wasFlat: boolean | null = null;
+  function sync() {
     const flat = map.getPitch() < 5;
-    dimBtn.replaceChildren(icon(flat ? 'cube' : 'square'), h('span', { class: 'lb-cbtn-label', text: flat ? '3D' : '2D' }));
-    dimBtn.setAttribute('aria-label', flat ? 'Tilt to 3D view' : 'Flatten to 2D view');
-    needle.style.transform = `rotateX(${Math.min(60, map.getPitch()) * 0.6}deg) rotate(${-map.getBearing()}deg)`;
-  };
-  dimBtn.addEventListener('click', () => {
+    const t = `rotateX(${Math.min(60, map.getPitch()) * 0.6}deg) rotate(${-map.getBearing()}deg)`;
+    needles.forEach((n) => { n.style.transform = t; });
+    if (flat !== wasFlat) { wasFlat = flat; changed(); }
+  }
+  const toggle2d = () => {
     const flat = map.getPitch() < 5;
     if (!flat) lastPitch = map.getPitch();
     map.easeTo({ pitch: flat ? Math.max(45, lastPitch) : 0, duration: 900 });
-  });
-  zin.addEventListener('click', () => map.zoomIn({ duration: 400 }));
-  zout.addEventListener('click', () => map.zoomOut({ duration: 400 }));
-  compass.addEventListener('click', () => { setTour(false); map.easeTo({ bearing: 0, duration: 800 }); });
-  map.on('rotate', sync2d);
-  map.on('pitch', sync2d);
-  sync2d();
+  };
+  const resetNorth = () => { setTour(false); map.easeTo({ bearing: 0, duration: 800 }); };
+  map.on('rotate', sync);
+  map.on('pitch', sync);
 
   // ---------- user interaction ----------
   const userTouched = () => {
@@ -165,15 +151,21 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
   requestAnimationFrame(loop);
 
   return {
-    el,
+    /** The "Fly to" preset list (for the More menu). */
+    viewsList: list,
+    makeNeedle,
     go,
     goKey(key: string) { const p = PRESETS.find((x) => x.key === key); if (p) go(p); return !!p; },
-    toggleTour: () => setTour(!touring),
+    toggleFlythrough: () => setTour(!touring),
+    isFlythrough: () => touring,
+    toggle2d,
+    isFlat: () => map.getPitch() < 5,
+    resetNorth,
+    /** Fly-through on/off or 2D/3D flipped. */
+    onChange(cb: () => void) { changeCbs.push(cb); },
     startFollow,
     stopFollow,
     isFollowing: () => !!follow,
-    closeViews,
-    viewsOpen: () => !views.hidden,
     get current() { return current; },
   };
 }

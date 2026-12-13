@@ -41,3 +41,5 @@ export const focus = {
   /** Subscribe; returns an unsubscribe function. */
   on(l: Listener) { listeners.add(l); return () => listeners.delete(l); },
 };
+// Debug hook (tests, console): window.__focus.set('bus')
+(globalThis as { __focus?: typeof focus }).__focus = focus;

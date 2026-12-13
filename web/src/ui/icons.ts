@@ -32,6 +32,16 @@ const P: Record<string, string> = {
   'g-city': '<path d="M3.5 20.5h17M5.5 20.5V9.5l5-3v14M10.5 20.5V4l6 3.5v13M16.5 11.5l3 1.5v7.5"/><path d="M7.5 12h1M7.5 15h1M13 9h1.5M13 12h1.5M13 15h1.5"/>',
   'g-nature': '<path d="M12 20.5V11"/><path d="M12 14c-4.5 0-7-3-7-7.5 4.5 0 7 2.5 7 7.5zM12 11.5c0-4 2.3-6.5 7-6.5 0 4.2-2.5 6.5-7 6.5z"/>',
   'g-sky': '<path d="M7 18.5h10.2a4 4 0 0 0 .5-7.97A5.6 5.6 0 0 0 6.9 9.4 4.6 4.6 0 0 0 7 18.5z"/><path d="M15 3.5l1 2 2 .3-1.5 1.4.4 2-1.9-1-1.9 1 .4-2L12 5.8l2-.3z"/>',
+  // focus views + rail
+  'all': '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
+  'bus': '<rect x="5" y="3.5" width="14" height="15" rx="3"/><path d="M5 12h14M8 3.5v0M7.5 18.5v2M16.5 18.5v2M8.5 7h7"/><circle cx="8.5" cy="15.2" r=".9" fill="currentColor"/><circle cx="15.5" cy="15.2" r=".9" fill="currentColor"/>',
+  'tram': '<path d="M9 3.5h6M12 3.5v3"/><rect x="6" y="6.5" width="12" height="12" rx="3.2"/><path d="M6 13h12M9.5 9.5h5M8.5 18.5l-2 2.5M15.5 18.5l2 2.5"/><circle cx="9.2" cy="15.8" r=".8" fill="currentColor"/><circle cx="14.8" cy="15.8" r=".8" fill="currentColor"/>',
+  'ubahn': '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="M8.6 7.5v5.2a3.4 3.4 0 0 0 6.8 0V7.5" stroke-width="2.1"/>',
+  'sbahn': '<circle cx="12" cy="12" r="8.7"/><path d="M14.9 8.6c-.6-.9-1.6-1.4-2.9-1.4-1.7 0-2.9.9-2.9 2.3 0 3.1 6.1 1.9 6.1 5.1 0 1.5-1.3 2.4-3.1 2.4-1.4 0-2.6-.6-3.2-1.6" stroke-width="2"/>',
+  'bike': '<circle cx="6.2" cy="15.5" r="3.8"/><circle cx="17.8" cy="15.5" r="3.8"/><path d="M6.2 15.5l3.6-7h5.5l2.5 7M9.8 8.5l2.7 7h-6.3M14 6h2.6M8.2 6.5h3"/>',
+  'more': '<circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+  'help': '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 16.8v.01" stroke-width="1.8"/>',
+  'north': '<path d="M12 3.5l5 15-5-3.4-5 3.4z"/>',
   'keyboard': '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M6.5 10h.01M9.5 10h.01M12.5 10h.01M15.5 10h.01M17.5 10h.01M8 14h8" stroke-width="1.8"/>',
 };
 

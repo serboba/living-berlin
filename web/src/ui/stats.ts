@@ -61,33 +61,36 @@ function parseStat(v: number | string): { value: number; suffix: string; decimal
 
 interface Pick { key: string; c: LayerController; label: string; value: number | string; pin: boolean }
 
-/** Up to `max` tiles: pinned first, then transit's headline pair, bikes, then visible layers' first stat. */
+/** The always-visible strip is about what moves: [layer, stat] in order. Weather lives in the brand card. */
+const MOVING: [string, string][] = [['transit', 'Vehicles'], ['transit', 'On time'], ['bikes', 'Bikes'], ['aircraft', 'Airborne']];
+/** Friendlier tile labels for some stats (pins keep the layer's own label as key). */
+const TILE_LABEL: Record<string, string> = { 'aircraft:Airborne': 'Planes' };
+
+/** Up to `max` tiles: pinned first, then the moving things (transit, bikes, planes when that layer is on). */
 function choose(controllers: LayerController[], max: number): Pick[] {
   const out: Pick[] = [];
   const have = new Set<string>();
-  const statsOf = new Map(controllers.map((c) => [c, Object.entries(c.meta().stats ?? {})] as const));
   const add = (c: LayerController, label: string, value: number | string, pin = false) => {
     const key = pinKey(c.id, label);
     if (out.length >= max || have.has(key)) return;
     have.add(key);
-    out.push({ key, c, label, value, pin });
+    out.push({ key, c, label: TILE_LABEL[key] ?? label, value, pin });
   };
   for (const k of pinned()) {
     const c = controllers.find((x) => k.startsWith(`${x.id}:`));
-    const entry = c && statsOf.get(c)!.find(([l]) => pinKey(c.id, l) === k);
+    const entry = c && Object.entries(c.meta().stats ?? {}).find(([l]) => pinKey(c.id, l) === k);
     if (c && entry) add(c, entry[0], entry[1], true);
   }
-  const byId = (id: string) => controllers.find((c) => c.id === id);
-  const transit = byId('transit');
-  const bikes = byId('bikes');
-  if (transit) statsOf.get(transit)!.slice(0, 2).forEach(([l, v]) => add(transit, l, v));
-  if (bikes) statsOf.get(bikes)!.slice(0, 1).forEach(([l, v]) => add(bikes, l, v));
-  const rest = controllers.filter((c) => c !== transit && c !== bikes);
-  for (const c of rest.filter((c) => c.visible)) { const f = statsOf.get(c)![0]; if (f) add(c, f[0], f[1]); }
+  for (const [id, label] of MOVING) {
+    const c = controllers.find((x) => x.id === id);
+    const v = c?.meta().stats?.[label];
+    // Core layers keep their tile when switched off (dimmed); optional ones only show while on.
+    if (c && v != null && (c.visible || id === 'transit' || id === 'bikes')) add(c, label, v);
+  }
   return out;
 }
 
-export function createStats(controllers: LayerController[], max = 5) {
+export function createStats(controllers: LayerController[], max = 4) {
   const el = h('section', { class: 'lb-stats lb-glass', 'aria-label': 'Live figures' });
   const tiles = new Map<string, { tile: HTMLElement; counter: Counter }>();
   let order = '';

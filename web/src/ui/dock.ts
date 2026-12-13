@@ -134,12 +134,13 @@ function section(group: Group, cards: ReturnType<typeof layerCard>[], onToggle: 
   return { el, group, update, cards };
 }
 
-export function createDock(controllers: LayerController[], opts: { onToggle: () => void; onCredits: () => void; onShortcuts: () => void }) {
+export function createDock(controllers: LayerController[], opts: { onToggle: () => void; onCredits: () => void; onShortcuts: () => void; onOpenChange?: (open: boolean) => void }) {
   const cards = controllers.map((c) => layerCard(c, opts.onToggle));
   const sections = GROUPS.map((g) => section(g, cards.filter((x) => groupOf(x.c) === g), opts.onToggle)).filter((s) => s.cards.length > 0);
 
   const handle = h('button', { class: 'lb-dock-handle', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'lb-dock-inner', title: 'Show or hide layers (L)' },
     icon('layers'), h('span', { class: 'lb-dock-title', text: 'Layers' }), h('span', { class: 'lb-dock-count' }), icon('chevron', 'lb-ic lb-ic--chev'));
+  const closeBtn = h('button', { class: 'lb-iconbtn lb-dock-close', type: 'button', 'aria-label': 'Close layers' }, icon('close'));
   const count = handle.querySelector<HTMLElement>('.lb-dock-count')!;
 
   // Quick filter chips: All + one per group present.
@@ -175,15 +176,67 @@ export function createDock(controllers: LayerController[], opts: { onToggle: () 
     h('button', { class: 'lb-textbtn lb-textbtn--quiet', type: 'button', onclick: opts.onShortcuts, 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)' }, icon('keyboard'), h('kbd', { text: '?' })),
   );
   const el = h('nav', { class: 'lb-dock lb-glass', 'aria-label': 'Map layers' },
-    handle, h('div', { class: 'lb-dock-inner', id: 'lb-dock-inner' }, chipRow, scroller, foot));
+    h('div', { class: 'lb-dock-bar' }, handle, closeBtn), h('div', { class: 'lb-dock-inner', id: 'lb-dock-inner' }, chipRow, scroller, foot));
 
+  // Phones (portrait): the panel is a bottom sheet over a scrim. Open from the rail's Layers button; close with ✕,
+  // a tap on the scrim, a tap on the handle or a swipe down on the handle.
+  const sheetMq = window.matchMedia('(max-width: 699px)');
+  const isSheet = () => sheetMq.matches;
+  const scrim = h('div', { class: 'lb-scrim', 'aria-hidden': 'true', hidden: true });
+  const isOpen = () => !el.classList.contains('is-collapsed');
   const setOpen = (open: boolean) => {
     el.classList.toggle('is-collapsed', !open);
     handle.setAttribute('aria-expanded', String(open));
+    el.style.transform = '';
+    scrim.hidden = !(open && isSheet());
     if (open) requestAnimationFrame(edges);
+    opts.onOpenChange?.(open);
   };
-  handle.addEventListener('click', () => setOpen(el.classList.contains('is-collapsed')));
-  if (window.matchMedia('(max-width: 699px), (max-height: 500px) and (orientation: landscape)').matches) setOpen(false);
+  handle.addEventListener('click', () => {
+    if (suppressClick) { suppressClick = false; return; }
+    setOpen(!isOpen());
+  });
+  closeBtn.addEventListener('click', () => setOpen(false));
+  scrim.addEventListener('click', () => setOpen(false));
+  sheetMq.addEventListener('change', () => { scrim.hidden = !(isOpen() && isSheet()); });
+
+  // ---------- swipe down to close (pointer events: works for touch, pen and mouse) ----------
+  let drag: { id: number; y0: number; h: number; moved: boolean; samples: [number, number][] } | null = null;
+  let suppressClick = false;
+  handle.addEventListener('pointerdown', (e) => {
+    if (!isSheet() || !isOpen() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    drag = { id: e.pointerId, y0: e.clientY, h: el.offsetHeight, moved: false, samples: [[e.timeStamp, e.clientY]] };
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y0;
+    if (!drag.moved && Math.abs(dy) < 6) return;
+    drag.moved = true;
+    el.classList.add('is-dragging');
+    // Down follows the finger; up resists (the sheet is already as tall as it gets).
+    el.style.transform = `translateY(${dy > 0 ? dy : dy / 5}px)`;
+    drag.samples.push([e.timeStamp, e.clientY]);
+    if (drag.samples.length > 6) drag.samples.shift();
+  });
+  const endDrag = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    el.classList.remove('is-dragging');
+    if (!d.moved) return; // a tap: the click handler toggles
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 400);
+    const dy = e.clientY - d.y0;
+    const [t0, y0] = d.samples[0];
+    const v = (e.clientY - y0) / Math.max(1, e.timeStamp - t0); // px/ms, + = downwards
+    if (e.type !== 'pointercancel' && (dy > d.h * 0.25 || (v > 0.45 && dy > 12))) setOpen(false);
+    else el.style.transform = '';
+  };
+  handle.addEventListener('pointerup', endDrag);
+  handle.addEventListener('pointercancel', endDrag);
+  // Phones start with the map clear; desktops with the panel open.
+  if (isSheet() || window.matchMedia('(max-height: 500px) and (orientation: landscape)').matches) setOpen(false);
   onPinsChange(() => update());
 
   const update = (now = Date.now()) => {
@@ -199,5 +252,5 @@ export function createDock(controllers: LayerController[], opts: { onToggle: () 
   };
   setFilter(filter);
   update();
-  return { el, update, toggle: () => setOpen(el.classList.contains('is-collapsed')), setOpen };
+  return { el, scrim, update, isOpen, toggle: () => setOpen(!isOpen()), setOpen };
 }

@@ -10,6 +10,9 @@ import { createTimeline } from './timeline.ts';
 import { createCamera } from './camera.ts';
 import { createCard } from './card.ts';
 import { createCredits, createShortcuts } from './overlays.ts';
+import { createRail, createFocusPill } from './focusbar.ts';
+import { createTutorial, tourDone } from './tutorial.ts';
+import { focus } from '../core/focus.ts';
 import type { Selection } from '../core/types.ts';
 import type { Hud, MountHudOptions } from './types.ts';
 
@@ -22,6 +25,8 @@ export function mountHud(opts: MountHudOptions): Hud {
   const followCbs: ((f: boolean) => void)[] = [];
 
   const root = h('div', { class: 'lb-hud', id: 'lb-hud' });
+  root.dataset.focus = focus.get();
+  focus.on((f) => { root.dataset.focus = f; });
   document.documentElement.classList.add('lb-root');
 
   const brand = createBrand(weather);
@@ -50,6 +55,7 @@ export function mountHud(opts: MountHudOptions): Hud {
       }
       return [r.left / 2 - W / 2, 0];
     },
+    onPick: () => rail?.closeMenu(),
     onFollowChange: (f) => {
       card.setFollowing(f);
       followCbs.forEach((cb) => cb(f));
@@ -57,29 +63,70 @@ export function mountHud(opts: MountHudOptions): Hud {
   });
   const creditsPanel = createCredits(credits);
   const shortcuts = createShortcuts();
+  const showCredits = () => { shortcuts.hide(); creditsPanel.toggle(); };
+  const showShortcuts = () => { creditsPanel.hide(); shortcuts.toggle(); };
 
+  // The rain radar timeline only takes screen space while there is rain to watch (observed or forecast).
+  const WET = new Set(['rain', 'sleet', 'snow', 'hail', 'thunderstorm']);
+  const raining = () => {
+    const s = radarCtl?.meta().stats ?? {};
+    const mm = (v: unknown) => parseFloat(String(v ?? '0')) || 0;
+    return mm(s.Peak) > 0 || mm(s.Coverage) > 0 || WET.has(weather?.get()?.condition ?? '');
+  };
   const refresh = () => {
     const now = Date.now();
     dock.update(now);
     stats.update();
-    timeline?.setShown(!!radarCtl?.visible && radar!.frames().length > 0);
+    pill.update();
+    rail?.update();
+    timeline?.setShown(!!radarCtl?.visible && radar!.frames().length > 0 && raining());
   };
+  let rail: ReturnType<typeof createRail> | null = null;
   const dock = createDock(controllers, {
     onToggle: refresh,
-    onCredits: () => { shortcuts.hide(); creditsPanel.toggle(); },
-    onShortcuts: () => { creditsPanel.hide(); shortcuts.toggle(); },
+    onCredits: showCredits,
+    onShortcuts: showShortcuts,
+    onOpenChange: () => rail?.update(),
   });
+  const pill = createFocusPill(controllers);
+  rail = createRail(camera, {
+    onLayers: () => dock.toggle(),
+    layersOpen: () => dock.isOpen(),
+    onTutorial: () => tutorial.start(),
+    onCredits: showCredits,
+    onShortcuts: showShortcuts,
+  });
+  const railEl = rail.el;
+  // Picking a view in a focus mode closes the phone sheet so the result is visible.
+  focus.on(() => { if (dock.scrim.hidden === false) dock.setOpen(false); });
+
+  const closePanels = () => {
+    rail?.closeMenu();
+    creditsPanel.hide();
+    shortcuts.hide();
+    if (!dock.scrim.hidden) dock.setOpen(false);
+  };
+  const tutorial = createTutorial([
+    { title: 'Welcome to Living Berlin', text: 'A live 3D map of the city. Every moving light is a real train, tram or bus, placed from the timetable and live delays.', before: closePanels },
+    { title: 'Tap anything that moves', text: 'Tap a vehicle to see its line, where it is heading and how late it is. Press Follow to ride along.', target: () => 'map', before: () => { closePanels(); hud.showSelection(null); } },
+    { title: 'One tap, one kind of transport', text: 'Tap Bus to see only buses, or pick Tram, U-Bahn, S-Bahn or Bikes. Tap it again, or the ✕ at the top, to see everything.', target: () => railEl.querySelector('.lb-rail-group'), before: closePanels },
+    { title: 'All the layers', text: 'Planes, rivers, air quality, the rain radar, markets and more. Switch them on and off here.', target: () => rail!.layersBtn, before: closePanels },
+    { title: 'Berlin right now', text: 'Local time and the current weather. When it rains, the live radar plays over the map.', target: () => brand.el, before: closePanels },
+    { title: 'Views and help', text: 'Fly to landmarks, start a slow fly-through, switch between 2D and 3D, or replay this tour.', target: () => rail!.moreBtn, before: closePanels },
+  ]);
 
   root.append(
     h('div', { class: 'lb-zone lb-zone--tl' }, brand.el, dock.el),
-    h('div', { class: 'lb-zone lb-zone--top' }, stats.el),
+    h('div', { class: 'lb-zone lb-zone--top' }, stats.el, pill.el),
     h('div', { class: 'lb-zone lb-zone--right' }, card.el),
     h('div', { class: 'lb-zone lb-zone--bottom' }, timeline?.el ?? null),
-    h('div', { class: 'lb-zone lb-zone--br' }, camera.el),
+    h('div', { class: 'lb-zone lb-zone--rail' }, rail.el),
+    dock.scrim,
+    rail.menu,
     creditsPanel.el,
     shortcuts.el,
   );
-  document.body.append(root);
+  document.body.append(root, tutorial.el);
   // Keep the loading screen on top until hideLoading().
   if (loader.el.isConnected) document.body.append(loader.el);
 
@@ -124,15 +171,17 @@ export function mountHud(opts: MountHudOptions): Hud {
     if (k === 'Escape') {
       if (shortcuts.open) shortcuts.hide();
       else if (creditsPanel.open) creditsPanel.hide();
-      else if (camera.viewsOpen()) camera.closeViews(true);
+      else if (rail?.menuOpen()) rail.closeMenu(true);
+      else if (!dock.scrim.hidden) dock.setOpen(false);
       else if (camera.isFollowing()) camera.stopFollow();
       else if (card.selection) hud.showSelection(null);
+      else if (focus.get() !== 'all') focus.set('all');
       else return;
       e.preventDefault();
       return;
     }
     if (/^[1-8]$/.test(k)) { camera.goKey(k); e.preventDefault(); return; }
-    if (k === 't' || k === 'T') { camera.toggleTour(); return; }
+    if (k === 't' || k === 'T') { camera.toggleFlythrough(); return; }
     if (k === 'l' || k === 'L') { dock.toggle(); return; }
     if (k === '?') { creditsPanel.hide(); shortcuts.toggle(); e.preventDefault(); return; }
     if (k === ' ' && timeline && !(t instanceof HTMLButtonElement) && t?.getAttribute('role') !== 'switch') {
@@ -149,7 +198,13 @@ export function mountHud(opts: MountHudOptions): Hud {
     },
     onFollowChange(cb) { followCbs.push(cb); },
     setLoading(progress, label) { loader.set(progress, label); },
-    hideLoading() { loader.hide(); },
+    hideLoading() {
+      const wasShown = loader.el.isConnected && !loader.el.classList.contains('is-leaving');
+      loader.hide();
+      // First visit: the tutorial starts once the loading screen has faded (?tour forces it).
+      const force = new URLSearchParams(location.search).has('tour');
+      if (wasShown && (force || !tourDone())) setTimeout(() => tutorial.start(), 1100);
+    },
   };
   return hud;
 }

@@ -56,10 +56,10 @@ export function createCredits(credits: () => Promise<string[]>) {
 
 const KEYS: [string[], string][] = [
   [['1', '–', '8'], 'Fly to a camera view'],
-  [['T'], 'Start or stop the orbit tour'],
+  [['T'], 'Start or stop the fly-through'],
   [['Space'], 'Play or pause the rain radar'],
   [['L'], 'Show or hide the layer panel'],
-  [['Esc'], 'Close details and stop following'],
+  [['Esc'], 'Close details, stop following, show everything'],
   [['?'], 'Show this list'],
 ];
 

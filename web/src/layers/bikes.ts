@@ -7,6 +7,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import { getJSON, type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
 import { overlayBeforeId } from '../map/style.ts';
+import type { FocusId } from '../core/focus.ts';
 
 /** [lon, lat, bikesAvailable, docksAvailable, capacity, name] */
 type Station = [number, number, number, number, number, string];
@@ -52,6 +53,10 @@ export function createBikesLayer(): LayerController {
   let data: BikeData | null = null;
   let byKey = new Map<string, Station>();
   let selected: string | null = null;
+  /** Bikes focus view: every station as a bold dot at any zoom, drawn above the (dimmed) buildings. */
+  let focused = false;
+  const ON_TOP = { depthCompare: 'always', depthWriteEnabled: false } as const;
+  const heatVisible = () => ctrl.visible && !focused;
   let meta: LayerMeta = { updated: null, stale: true, summary: 'Loading bikes…' };
 
   function ensureHeat(m: maplibregl.Map) {
@@ -83,7 +88,7 @@ export function createBikesLayer(): LayerController {
           ],
           'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], FADE_FROM, 0.9, FADE_TO, 0],
         },
-        layout: { visibility: ctrl.visible ? 'visible' : 'none' },
+        layout: { visibility: heatVisible() ? 'visible' : 'none' },
       }, overlayBeforeId(m));
     }
   }
@@ -120,6 +125,36 @@ export function createBikesLayer(): LayerController {
     }
   }
 
+  /** Focus view: stations as availability-coloured dots with a dark rim (columns fade in close up), free bikes as bright specks. */
+  function focusLayers(d: BikeData, a: number): Layer[] {
+    const layers: Layer[] = [
+      new ScatterplotLayer<[number, number]>({
+        id: 'bike-free', data: d.free, getPosition: (b) => b,
+        getRadius: 4, radiusUnits: 'meters', radiusMinPixels: 2.6, radiusMaxPixels: 6,
+        getFillColor: [...C_FREE, 255], stroked: true, getLineColor: [5, 25, 22, 200], lineWidthMinPixels: 0.8,
+        parameters: ON_TOP,
+      }),
+      new ScatterplotLayer<Station>({
+        id: 'bike-focus-halo', data: d.stations, getPosition: (s) => [s[0], s[1]],
+        getRadius: 26, radiusUnits: 'meters', radiusMinPixels: 9, radiusMaxPixels: 40,
+        getFillColor: (s) => [...stationColor(s), 55],
+        parameters: ON_TOP,
+      }),
+      new ScatterplotLayer<Station>({
+        id: 'bike-focus-stations', data: d.stations, getPosition: (s) => [s[0], s[1]],
+        getRadius: 9, radiusUnits: 'meters', radiusMinPixels: 4.5, radiusMaxPixels: 14,
+        getFillColor: (s) => [...stationColor(s), 255],
+        stroked: true, getLineColor: (s) => (stationKey(s) === selected ? [255, 255, 255, 255] : [8, 14, 20, 220]),
+        getLineWidth: (s) => (stationKey(s) === selected ? 2.5 : 1.2), lineWidthUnits: 'pixels',
+        pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 110],
+        opacity: 1 - 0.85 * a,
+        updateTriggers: { getLineColor: selected, getLineWidth: selected },
+        parameters: ON_TOP,
+      }),
+    ];
+    return layers;
+  }
+
   const ctrl: LayerController = {
     id: 'bikes',
     label: 'Bike share',
@@ -136,15 +171,20 @@ export function createBikesLayer(): LayerController {
     },
     setVisible(v) {
       ctrl.visible = v;
-      if (map?.getLayer(HEAT)) map.setLayoutProperty(HEAT, 'visibility', v ? 'visible' : 'none');
+      if (map?.getLayer(HEAT)) map.setLayoutProperty(HEAT, 'visibility', heatVisible() ? 'visible' : 'none');
+    },
+    setFocus(f: FocusId) {
+      focused = f === 'bikes';
+      ctrl.setVisible(ctrl.visible);
     },
     meta: () => meta,
     deckLayers() {
       if (!data || !ctrl.visible || !map) return [];
       const zoom = map.getZoom();
       const a = smooth((zoom - FADE_FROM) / (FADE_TO - FADE_FROM));
-      if (a <= 0.001) return [];
-      const layers: Layer[] = [
+      const layers: Layer[] = focused ? focusLayers(data, a) : [];
+      if (a <= 0.001) return layers;
+      if (!focused) layers.push(
         new ScatterplotLayer<[number, number]>({
           id: 'bike-free',
           data: data.free,
@@ -172,6 +212,8 @@ export function createBikesLayer(): LayerController {
           opacity: a,
           parameters: { depthWriteEnabled: false },
         }),
+      );
+      layers.push(
         new ColumnLayer<Station>({
           id: 'bike-stations',
           data: data.stations,
@@ -191,7 +233,7 @@ export function createBikesLayer(): LayerController {
           opacity: a,
           updateTriggers: { getFillColor: selected },
         }),
-      ];
+      );
       const sel = selected ? byKey.get(selected) : null;
       if (sel) {
         layers.push(new ScatterplotLayer<Station>({
@@ -212,7 +254,8 @@ export function createBikesLayer(): LayerController {
       return layers;
     },
     select(info: PickingInfo): Selection | null {
-      if (info.layer?.id !== 'bike-stations' || !info.object) return null;
+      const id = info.layer?.id;
+      if ((id !== 'bike-stations' && id !== 'bike-focus-stations') || !info.object) return null;
       const s = info.object as Station;
       const key = stationKey(s);
       const [lon, lat, , , , name] = s;

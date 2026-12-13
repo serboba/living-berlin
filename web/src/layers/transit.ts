@@ -10,13 +10,14 @@
 // only with a new snapshot; the per-frame head position comes from `currentTime` on the GPU.
 
 import type { Layer, PickingInfo } from '@deck.gl/core';
-import { PathLayer, type PathLayerProps } from '@deck.gl/layers';
+import { PathLayer, ScatterplotLayer, type PathLayerProps } from '@deck.gl/layers';
 import { SimpleMeshLayer } from '@deck.gl/mesh-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
 import { PathStyleExtension } from '@deck.gl/extensions';
 import type maplibregl from 'maplibre-gl';
 import { transitApi } from '../transit/client.ts';
 import { type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
+import { focusView, type FocusId } from '../core/focus.ts';
 import {
   MODE_LABEL, TRAM_COLOR, BUS_COLOR, FERRY_COLOR, RAIL_COLOR,
   type Mode, type VehicleRow, type RoutesResponse, type LinesResponse, type TransitLine, type TripDetail,
@@ -49,6 +50,10 @@ const MODE_SWATCH: Record<Mode, string> = {
   ubahn: '#115D91', sbahn: '#008D4F', tram: TRAM_COLOR, bus: BUS_COLOR, ferry: FERRY_COLOR, rail: RAIL_COLOR,
 };
 const MODE_ORDER: Mode[] = ['sbahn', 'ubahn', 'tram', 'bus', 'rail', 'ferry'];
+/** What a focus view calls its vehicles in the HUD summary ("312 buses"). */
+const FOCUS_NOUN: Partial<Record<FocusId, string>> = { bus: 'buses', tram: 'trams', ubahn: 'U-Bahn trains', sbahn: 'trains' };
+/** Focus views draw vehicles this much larger (minimum on-screen size). */
+const FOCUS_GROW = 1.7;
 
 const DELAY_OK: RGB = [190, 255, 215]; // pale mint rim: on time, and a crisp outline on any base map
 const DELAY_WARN: RGB = [255, 179, 0];
@@ -177,8 +182,15 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   let bodyCol = new Uint8Array(0);
   let ghostCol = new Uint8Array(0);
   let plateCol = new Uint8Array(0);
+  let glowCol = new Uint8Array(0);
+  let glowRadius = new Float32Array(0); // px, focus views only
   let platePos = new Float32Array(0);
   let colorsDirty = true;
+
+  let focus: FocusId = 'all';
+  /** Modes shown in the current focus view; null = all (no focus). */
+  let focusModes: Set<Mode> | null = null;
+  const inFocus = (m: Mode) => !focusModes || focusModes.has(m);
 
   let selectedKey: string | null = null;
   let selectedLine: string | null = null;
@@ -318,19 +330,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     list = [...vehicles.values()];
     stats = { ...stats, n: rows.length, live, onTime, warn, bad };
 
-    // trails: past points + the position at t1; the GPU clips the path at currentTime
-    trails = [];
-    for (const v of list) {
-      if (v.died) continue;
-      const h = v.hist;
-      const path: number[] = [];
-      const ts: number[] = [];
-      for (let k = 0; k < h.length; k += 3) { path.push(h[k + 1], h[k + 2]); ts.push(h[k] - baseT); }
-      path.push(v.lon1, v.lat1); ts.push(v.t1 - baseT);
-      if (ts.length < 2) continue;
-      const rgb = routes[v.r]?.rgb ?? [200, 200, 200];
-      trails.push({ path, ts, color: [...rgb, v.mode === 'ubahn' ? 120 : 170], w: SPEC[v.mode].wid });
-    }
+    buildTrails();
 
     const n = list.length;
     if (pos.length !== n * 3) {
@@ -341,8 +341,26 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       bodyCol = new Uint8Array(n * 4);
       ghostCol = new Uint8Array(n * 4);
       plateCol = new Uint8Array(n * 4);
+      glowCol = new Uint8Array(n * 4);
+      glowRadius = new Float32Array(n);
     }
     colorsDirty = true;
+  }
+
+  /** Trails: past points + the position at t1; the GPU clips the path at currentTime. */
+  function buildTrails() {
+    trails = [];
+    for (const v of list) {
+      if (v.died || !inFocus(v.mode)) continue;
+      const h = v.hist;
+      const path: number[] = [];
+      const ts: number[] = [];
+      for (let k = 0; k < h.length; k += 3) { path.push(h[k + 1], h[k + 2]); ts.push(h[k] - baseT); }
+      path.push(v.lon1, v.lat1); ts.push(v.t1 - baseT);
+      if (ts.length < 2) continue;
+      const rgb = routes[v.r]?.rgb ?? [200, 200, 200];
+      trails.push({ path, ts, color: [...rgb, focusModes ? 210 : v.mode === 'ubahn' ? 120 : 170], w: SPEC[v.mode].wid * (focusModes ? 1.6 : 1) });
+    }
   }
 
   function fillColors() {
@@ -352,7 +370,11 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       const under = v.mode === 'ubahn';
       // U-Bahn trains run underground: lighter, translucent bodies that glow in their line colour
       const body = under ? mix(base, [255, 255, 255], 0.2) : base;
-      bodyCol.set([body[0], body[1], body[2], under ? 200 : 255], i * 4);
+      // in a focus view every shown train is drawn on top (opaque); the others are hidden
+      const shown = inFocus(v.mode) ? 1 : 0;
+      bodyCol.set([body[0], body[1], body[2], (under && !focusModes ? 200 : 255) * shown], i * 4);
+      const lit = mix(base, [255, 255, 255], 0.5);
+      glowCol.set([lit[0], lit[1], lit[2], 255 * shown], i * 4);
       const sel = v.key === selectedKey;
       // the selected vehicle stays clearly visible through buildings and from inside tunnels
       ghostCol.set([body[0], body[1], body[2], sel ? 230 : 70], i * 4);
@@ -360,7 +382,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       const late = v.delay !== null && v.delay >= 120;
       const halo = sel ? [255, 255, 255] as RGB : under && !late ? mix(base, [255, 255, 255], 0.5) : delayRGB(v.delay);
       const a = sel ? 240 : late ? 240 : under ? 170 : v.delay === null ? 110 : 150;
-      plateCol.set([halo[0], halo[1], halo[2], a], i * 4);
+      plateCol.set([halo[0], halo[1], halo[2], a * shown], i * 4);
     }
     colorsDirty = false;
   }
@@ -381,13 +403,14 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       const x = v.lon0 + f * (v.lon1 - v.lon0) + v.offLon * e;
       const y = v.lat0 + f * (v.lat1 - v.lat0) + v.offLat * e;
       const ang = v.angT ? v.angFrom + angDiff(v.angFrom, v.brg) * smooth((now - v.angT) / TURN_S) : v.brg;
-      const appear = v.died ? 1 - clamp01((now - v.died) / FADE_S) : smooth((now - v.born) / FADE_S);
+      const appear = !inFocus(v.mode) ? 0 : v.died ? 1 - clamp01((now - v.died) / FADE_S) : smooth((now - v.born) / FADE_S);
       v.x = x; v.y = y; v.ang = ang; v.shown = true;
 
       const s = SPEC[v.mode];
       const sel = v.key === selectedKey;
-      const kx = Math.max(1, (s.minLen * mpp) / s.len);
-      const ky = Math.max(1, (s.minWid * mpp) / s.wid);
+      const boost = focusModes ? FOCUS_GROW : 1;
+      const kx = Math.max(1, (s.minLen * boost * mpp) / s.len);
+      const ky = Math.max(1, (s.minWid * boost * mpp) / s.wid);
       const kz = Math.min(ky, 2.5);
       const grow = sel ? 1.2 : 1;
       const L = s.len * kx * appear * grow, W = s.wid * ky * appear * grow, H = s.hgt * kz * appear * grow * (v.mode === 'ubahn' ? 0.8 : 1);
@@ -404,6 +427,8 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       plateMat[o + 3] = -PW * sn; plateMat[o + 4] = PW * c; plateMat[o + 5] = 0;
       plateMat[o + 6] = 0; plateMat[o + 7] = 0; plateMat[o + 8] = 0.25;
       plateMat[o + 9] = 0; plateMat[o + 10] = 0; plateMat[o + 11] = 0;
+      // focus ring: around the whole vehicle (long trains too), 10–24 px
+      if (focusModes) glowRadius[i] = Math.min(24, Math.max(10, (0.5 * Math.max(L, W)) / mpp + 4)) * appear;
       pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = s.z;
       platePos[i * 3] = x; platePos[i * 3 + 1] = y; platePos[i * 3 + 2] = 0.05;
     }
@@ -416,6 +441,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   // stable prop values: deck.gl compares props every frame, fresh arrays/objects would force attribute rebuilds
   const NO_DEPTH_WRITE = { depthWriteEnabled: false } as const;
   const XRAY = { depthCompare: 'always', depthWriteEnabled: false, cullMode: 'back' } as const;
+  const ON_TOP = { depthCompare: 'always', depthWriteEnabled: false } as const;
   const SLEEPER_DASH: [number, number] = [0.22, 0.5];
   const TUBE_DASH: [number, number] = [3, 2];
   type LP = (typeof linePaths)[0];
@@ -424,7 +450,46 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     new PathLayer<LP>(props as PathLayerProps<LP>);
   const lineAlpha = (line: string, base: number) => (selectedLine ? (line === selectedLine ? 255 : Math.round(base * 0.3)) : base);
 
+  // focus view: only the focused network (bus lines from the separate bus drawing), bright and above the buildings
+  let focusPaths: { src: LP[]; bus: LP[]; modes: Set<Mode> | null; out: LP[] } | null = null;
+  function focusNetwork(): LP[] {
+    const f = focusPaths;
+    if (f && f.src === linePaths && f.bus === busPaths && f.modes === focusModes) return f.out;
+    const out = focusModes?.has('bus') ? busPaths : linePaths.filter((d) => inFocus(d.mode));
+    focusPaths = { src: linePaths, bus: busPaths, modes: focusModes, out };
+    return out;
+  }
+
+  function focusNetworkLayers(): Layer[] {
+    const data = focusNetwork();
+    if (!data.length) return [];
+    const sel = selectedLine;
+    const bus = focusModes?.has('bus');
+    // the bus network is dense: no glow, so the buses themselves stay the brightest thing
+    return [
+      !bus && pathLayer({
+        id: 'transit-focus-glow', data, beforeId: firstSymbolId,
+        getPath: (d) => d.path as any, positionFormat: 'XY',
+        getColor: (d) => [...d.rgb, lineAlpha(d.line, 50)] as RGBA,
+        getWidth: (d) => CORE_W[d.mode] * 5, widthUnits: 'meters', widthMinPixels: 7, widthMaxPixels: 28,
+        capRounded: true, jointRounded: true,
+        updateTriggers: { getColor: sel },
+        parameters: ON_TOP,
+      }),
+      pathLayer({
+        id: 'transit-focus-core', data, beforeId: firstSymbolId,
+        getPath: (d) => d.path as any, positionFormat: 'XY',
+        getColor: (d) => [...d.rgb, lineAlpha(d.line, bus ? 110 : 190)] as RGBA,
+        getWidth: (d) => CORE_W[d.mode] * (d.line === sel ? 2 : 1.3), widthUnits: 'meters',
+        widthMinPixels: bus ? 1.2 : 2.2, widthMaxPixels: 9, capRounded: true, jointRounded: true,
+        updateTriggers: { getColor: sel, getWidth: sel },
+        parameters: ON_TOP,
+      }),
+    ].filter((l): l is PathLayer<LP> => !!l);
+  }
+
   function networkLayers(zoom: number): Layer[] {
+    if (focusModes) return focusNetworkLayers();
     const sel = selectedLine;
     const beforeId = firstSymbolId;
     const out: Layer[] = [];
@@ -499,15 +564,30 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     const n = list.length;
     if (!n) return [];
     const out: Layer[] = [];
+    const focused = !!focusModes;
     out.push(new TripsLayer<Trail>({
       id: 'transit-trails', data: trails,
       getPath: (d) => d.path as any, getTimestamps: (d) => d.ts, positionFormat: 'XY',
       getColor: (d) => d.color, getWidth: (d) => d.w, widthUnits: 'meters', widthMinPixels: 3, widthMaxPixels: 10,
       capRounded: true, jointRounded: true,
       fadeTrail: true, trailLength: TRAIL_S, currentTime: now - baseT,
-      opacity: zoom < 11 ? 0.5 : 0.85,
-      parameters: NO_DEPTH_WRITE,
+      opacity: focused ? 0.9 : zoom < 11 ? 0.5 : 0.85,
+      parameters: focused ? ON_TOP : NO_DEPTH_WRITE,
     }));
+    // focus view: a soft, gently breathing glow in the line colour around every shown vehicle, findable at a glance
+    if (focused) {
+      const glow = { length: n, attributes: { getPosition: { value: pos, size: 3 }, getRadius: { value: glowRadius, size: 1 },
+        getFillColor: { value: glowCol, size: 4, normalized: true }, getLineColor: { value: glowCol, size: 4, normalized: true } } } as any;
+      const breathe = 1 + 0.12 * Math.sin(now * 2.4);
+      out.push(new ScatterplotLayer({
+        id: 'transit-focus-aura', data: glow, radiusUnits: 'pixels', radiusScale: 1.45 * breathe,
+        opacity: 0.16, parameters: ON_TOP,
+      }), new ScatterplotLayer({
+        id: 'transit-focus-ring', data: glow, radiusUnits: 'pixels', radiusScale: breathe,
+        filled: false, stroked: true,
+        lineWidthUnits: 'pixels', getLineWidth: 1.6, opacity: 0.85, parameters: ON_TOP,
+      }));
+    }
     // halo plate on the ground: delay colour (green / amber / red), white pulse when selected
     out.push(new SimpleMeshLayer({
       id: 'transit-halo', mesh: PLATE_MESH as any,
@@ -517,10 +597,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         getColor: { value: plateCol, size: 4, normalized: true },
       } } as any,
       material: false, pickable: true,
-      parameters: NO_DEPTH_WRITE,
+      parameters: focused ? ON_TOP : NO_DEPTH_WRITE,
     }));
     // x-ray ghost: a faint copy drawn through buildings so vehicles never vanish completely at high pitch
-    if (opts.ghost !== false) out.push(new SimpleMeshLayer({
+    if (opts.ghost !== false && !focused) out.push(new SimpleMeshLayer({
       id: 'transit-ghost', mesh: BODY_MESH as any,
       data: { length: n, attributes: {
         getPosition: { value: pos, size: 3 },
@@ -539,6 +619,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       } } as any,
       material: false,
       pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90],
+      ...(focused ? { parameters: XRAY } : {}),
     }));
     return out;
   }
@@ -613,6 +694,20 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     return sel;
   }
 
+  /** Stats over the vehicles of the focused modes only (computed on demand: the HUD asks about once a second). */
+  function focusStats(): typeof stats {
+    let n = 0, live = 0, onTime = 0, warn = 0, bad = 0;
+    for (const v of list) {
+      if (v.died || !inFocus(v.mode)) continue;
+      n++;
+      if (v.delay === null) continue;
+      live++;
+      if (Math.abs(v.delay) < 60) onTime++;
+      if (v.delay >= 300) bad++; else if (v.delay >= 120) warn++;
+    }
+    return { n, live, onTime, warn, bad, counts: stats.counts };
+  }
+
   // ---------- controller ----------
 
   const controller: LayerController & { stats(): typeof stats } = {
@@ -631,20 +726,30 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
     setVisible(v) { controller.visible = v; },
 
+    setFocus(f) {
+      focus = f;
+      const modes = focusView(f).modes;
+      focusModes = modes ? new Set(modes) : null;
+      if (focusModes?.has('bus') && busLinesState === 'none' && version) void loadBusLines();
+      buildTrails();
+      colorsDirty = true;
+    },
+
     deckLayers(nowMs) {
       if (!controller.visible) return [];
       const { now, zoom } = frame(nowMs);
-      if (zoom >= BUS_LINES_ZOOM - 0.5 && busLinesState === 'none' && version) void loadBusLines();
+      if ((zoom >= BUS_LINES_ZOOM - 0.5 || focusModes?.has('bus')) && busLinesState === 'none' && version) void loadBusLines();
       return [...(opts.network === false ? [] : networkLayers(zoom)), ...vehicleLayers(now, zoom)];
     },
 
     meta(): LayerMeta {
-      const { n, live, onTime, warn, bad, counts } = stats;
+      const { n, live, onTime, warn, bad, counts } = focusModes ? focusStats() : stats;
+      const noun = focusModes ? FOCUS_NOUN[focus] ?? 'vehicles' : 'vehicles';
       const pct = live ? Math.round((onTime / live) * 100) : null;
       const summary = !n
         ? status === 'building' ? 'building timetable index…' : status === 'ready' ? 'no vehicles running' : `timetable ${status}…`
-        : `${n.toLocaleString('en')} vehicles · ${pct === null ? 'no live data' : `${pct}% on time`}`;
-      const legend: NonNullable<LayerMeta['legend']> = MODE_ORDER.filter((m) => counts[m]).map((m) => ({ color: MODE_SWATCH[m], label: MODE_LABEL[m], count: counts[m] }));
+        : `${n.toLocaleString('en')} ${noun} · ${pct === null ? 'no live data' : `${pct}% on time`}`;
+      const legend: NonNullable<LayerMeta['legend']> = MODE_ORDER.filter((m) => counts[m] && inFocus(m)).map((m) => ({ color: MODE_SWATCH[m], label: MODE_LABEL[m], count: counts[m] }));
       if (live) {
         legend.push(
           { color: '#40D678', label: 'On time / < 2 min', count: live - warn - bad },
@@ -657,7 +762,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         stale: rtMeta.stale,
         error: rtMeta.error,
         summary,
-        stats: { Vehicles: n, Live: live, 'On time': pct === null ? '–' : `${pct}%` },
+        stats: { [focusModes ? noun[0].toUpperCase() + noun.slice(1) : 'Vehicles']: n, Live: live, 'On time': pct === null ? '–' : `${pct}%` },
         legend,
       };
     },
