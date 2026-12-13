@@ -187,7 +187,14 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 
 ## Needs human
 
-1. **Cloudflare deploy (one time).** Production runs on Cloudflare Workers (see "Cloudflare port" above). This session
+1. **Cloudflare deploy (one time), easiest way: Cloudflare's Git integration, no token needed.**
+   Dashboard → Workers & Pages → Create → **Import a repository** → connect GitHub → `serboba/berlin-experimental`.
+   Settings: production branch `main` (or this branch); build command `npm run build-gtfs && npm run build`;
+   deploy command `npx wrangler deploy`; variable `NODE_VERSION=22`. Use Workers, not Pages: Pages can't host the
+   Durable Object. Workers Paid ($5/month) is still needed. The timetable is rebuilt on every build, so it only
+   refreshes when a build runs (any push, or "Retry deployment" in the dashboard), about weekly is enough.
+
+   **Alternative: deploy from GitHub Actions with a token.** Production runs on Cloudflare Workers (see "Cloudflare port" above). This session
    has no Cloudflare token, so nothing is deployed yet. Deploys run from GitHub Actions (`.github/workflows/ci.yml`):
    every push to `main`, plus a weekly run that rebuilds the timetable. To switch it on:
    - Cloudflare plan: **Workers Paid ($5/month)**. The free plan's 10 ms CPU limit per invocation is too small for

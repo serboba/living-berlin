@@ -23,9 +23,10 @@ jobs:
       - run: npm test
 
   deploy:
-    # Deploys main to Cloudflare Workers. Needs two repository secrets (see NOTES.md, "Needs human"):
+    # Optional: deploys main to Cloudflare Workers from GitHub when two repository secrets exist:
     #   CLOUDFLARE_API_TOKEN  (template "Edit Cloudflare Workers")
     #   CLOUDFLARE_ACCOUNT_ID
+    # Without them this job is skipped; use Cloudflare's own Git integration instead (NOTES.md, "Needs human").
     needs: check
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -35,19 +36,28 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Check secrets
+        id: secrets
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error::Set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets to deploy."
-            exit 1
+            echo "::notice::No Cloudflare secrets: skipping the GitHub deploy (Cloudflare's Git integration may deploy instead)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: steps.secrets.outputs.ok == 'true'
+        uses: actions/checkout@v4
+      - if: steps.secrets.outputs.ok == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - if: steps.secrets.outputs.ok == 'true'
+        run: npm ci
       - name: Build the transit index from the current VBB GTFS
+        if: steps.secrets.outputs.ok == 'true'
         run: npm run build-gtfs -- --out data/transit-index.json.gz
-      - run: npm run build
+      - if: steps.secrets.outputs.ok == 'true'
+        run: npm run build
       - name: Deploy
+        if: steps.secrets.outputs.ok == 'true'
         run: npx wrangler deploy --var TRANSIT_BUILT:$(date +%s000)
