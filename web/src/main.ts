@@ -74,7 +74,7 @@ hud.showSelection = (sel) => {
   showCard(sel);
 };
 /** Moving things win a tap over static points under the same finger (food spots are everywhere in the centre). */
-const PICK_FIRST = ['transit-vehicles', 'transit-halo', 'aircraft-planes', 'aircraft-halo'];
+const PICK_FIRST = ['transit-vehicles', 'transit-vehicles-mid', 'transit-halo', 'aircraft-planes', 'aircraft-halo'];
 function onPick(clicked: PickingInfo) {
   let info = clicked;
   try {

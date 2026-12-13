@@ -120,3 +120,35 @@ export interface TripDetail {
   /** Per stop: name, position, scheduled arrival (s epoch; departure for the first stop), predicted (s epoch) or null. */
   stops: { name: string; lon: number; lat: number; t: number; p: number | null }[];
 }
+
+// ---------- Consists: how many cars a vehicle has and how long each is (approximate Berlin fleet) ----------
+
+export interface Consist {
+  lens: number[]; // car lengths in metres, front to back
+  gap: number; // metres between cars
+  wid: number;
+  hgt: number;
+}
+
+const DOUBLE_DECKER = new Set(['100', '200', '300', 'M19', 'M29']);
+
+/** Typical train/bus formation for a line: U-Bahn small profile (U1–U4) 12.5 m cars, large profile 16 m cars,
+ *  S-Bahn class 481 (6 × 18.4 m), Flexity trams (Metro lines 40 m), articulated Metro/express buses. */
+export function consistFor(mode: Mode, name: string): Consist {
+  const n = (k: number, len: number) => Array.from({ length: k }, () => len);
+  switch (mode) {
+    case 'ubahn':
+      if (name === 'U55') return { lens: n(2, 16), gap: 0.9, wid: 2.65, hgt: 3.4 };
+      if (name === 'U4') return { lens: n(4, 12.5), gap: 0.8, wid: 2.3, hgt: 3.2 };
+      return /^U[1-3]$/.test(name) ? { lens: n(8, 12.5), gap: 0.8, wid: 2.3, hgt: 3.2 } : { lens: n(6, 16), gap: 0.9, wid: 2.65, hgt: 3.4 };
+    case 'sbahn': return { lens: n(6, 18.4), gap: 0.9, wid: 3.1, hgt: 3.6 };
+    case 'rail': return { lens: n(5, 26.8), gap: 1, wid: 2.9, hgt: 4.6 };
+    case 'tram': return /^M/.test(name) ? { lens: n(5, 7.8), gap: 0.35, wid: 2.4, hgt: 3.4 } : { lens: n(4, 7.6), gap: 0.35, wid: 2.4, hgt: 3.4 };
+    case 'bus':
+      if (DOUBLE_DECKER.has(name)) return { lens: [13.7], gap: 0, wid: 2.55, hgt: 4.1 };
+      return /^[MX]/.test(name) ? { lens: [10.6, 7.2], gap: 0.5, wid: 2.55, hgt: 3.1 } : { lens: [12], gap: 0, wid: 2.55, hgt: 3.1 };
+    case 'ferry': return { lens: [25], gap: 0, wid: 6, hgt: 2.6 };
+  }
+}
+
+export const consistLength = (c: Consist) => c.lens.reduce((a, b) => a + b, 0) + c.gap * (c.lens.length - 1);

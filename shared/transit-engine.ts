@@ -1,6 +1,6 @@
 // Vehicle position estimation (CLAUDE.md §4.1): timetable + GTFS-RT delays → interpolated position along the shape.
 
-import { lineColor, lineKey, type TransitIndex, type TripDetail, type VehicleRow } from './transit.ts';
+import { consistFor, consistLength, lineColor, lineKey, type TransitIndex, type TripDetail, type VehicleRow } from './transit.ts';
 import { bearing, inBerlin } from './geo.ts';
 import type { RTData } from './rt.ts';
 
@@ -45,12 +45,44 @@ function daysBetween(a: string, b: string): number {
   return Math.round((t(b) - t(a)) / 86_400_000);
 }
 
+/** Remove spikes from the shapes in place: VBB shapes detour to each stop's platform pole and back (the path
+ *  reverses by > 120°), which makes vehicles twitch at stops and articulated trains fold up. A spike vertex is dropped
+ *  together with its cumulative distance, so stop distances along the shape keep their meaning. Idempotent. */
+export function despikeShapes(index: TransitIndex): number {
+  let removed = 0;
+  for (const sh of index.shapes) {
+    let c = sh.c, d = sh.d;
+    for (let pass = 0; pass < 8; pass++) {
+      const n = c.length / 2;
+      if (n < 3) break;
+      const keep = new Uint8Array(n).fill(1);
+      let drop = 0;
+      let prev = 0; // last kept vertex
+      for (let k = 1; k + 1 < n; k++) {
+        const ax = (c[2 * k] - c[2 * prev]) * 0.61, ay = c[2 * k + 1] - c[2 * prev + 1];
+        const bx = (c[2 * k + 2] - c[2 * k]) * 0.61, by = c[2 * k + 3] - c[2 * k + 1];
+        const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+        if (la > 0 && lb > 0 && (ax * bx + ay * by) / (la * lb) < -0.5) { keep[k] = 0; drop++; } else prev = k;
+      }
+      if (!drop) break;
+      const nc: number[] = [], nd: number[] = [];
+      for (let k = 0; k < n; k++) if (keep[k]) { nc.push(c[2 * k], c[2 * k + 1]); nd.push(d[k]); }
+      c = nc; d = nd; removed += drop;
+    }
+    if (c !== sh.c) { sh.c = c; sh.d = d; }
+  }
+  return removed;
+}
+
 export interface VehiclesSnapshot {
   t0: number; // epoch seconds of the first position
   t1: number; // epoch seconds of the second position
   vehicles: VehicleRow[];
   counts: Record<string, number>;
   withRealtime: number;
+  /** Per vehicle (see trackOff): [d0, d1, n, n × (lon, lat, dist)] — the track under the train, for articulated drawing. */
+  tracks?: Float64Array;
+  trackOff?: Int32Array;
 }
 
 export class TransitEngine {
@@ -68,6 +100,7 @@ export class TransitEngine {
       const prof = index.profiles[index.trips.f[i]];
       this.tripEnd[i] = index.trips.t0[i] + prof[prof.length - 2];
     }
+    despikeShapes(index);
     this.shapeLon = index.shapes.map((s) => Float64Array.from({ length: s.c.length / 2 }, (_, k) => s.c[2 * k] / 1e5));
     this.shapeLat = index.shapes.map((s) => Float64Array.from({ length: s.c.length / 2 }, (_, k) => s.c[2 * k + 1] / 1e5));
   }
@@ -117,6 +150,28 @@ export class TransitEngine {
     return [lon[lo] + f * (lon[hi] - lon[lo]), lat[lo] + f * (lat[hi] - lat[lo]), bearing(lon[lo], lat[lo], lon[hi], lat[hi])];
   }
 
+  /** Track polyline of pattern p between distances a < b, as [lon, lat, dist, ...] (dist relative to a). */
+  private trackBetween(p: number, a: number, b: number, out: number[]) {
+    const pat = this.index.patterns[p];
+    const start = out.length;
+    const push = (lon: number, lat: number, d: number) => { out.push(+lon.toFixed(6), +lat.toFixed(6), +(d - a).toFixed(1)); };
+    const pa = this.pointAt(p, a);
+    push(pa[0], pa[1], a);
+    if (pat.s < 0) {
+      const d = pat.d;
+      for (let k = 0; k < d.length; k++) if (d[k] > a && d[k] < b) { const st = this.index.stops[pat.st[k]]; push(st.lon, st.lat, d[k]); }
+    } else {
+      const cum = this.index.shapes[pat.s].d;
+      const lon = this.shapeLon[pat.s], lat = this.shapeLat[pat.s];
+      let lo = 0, hi = cum.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] <= a) lo = m + 1; else hi = m; }
+      for (let k = lo; k < cum.length && cum[k] < b; k++) push(lon[k], lat[k], cum[k]);
+    }
+    const pb = this.pointAt(p, b);
+    push(pb[0], pb[1], b);
+    return (out.length - start) / 3;
+  }
+
   /**
    * Adjusted absolute arrival/departure times for one trip instance, with GTFS-RT applied.
    * The latest known delay is propagated forward to stops without a prediction; times are kept monotonic.
@@ -153,13 +208,15 @@ export class TransitEngine {
   }
 
   /** Positions of every vehicle running now (t0) and a few seconds ahead (t1), for client-side interpolation. Delay = predicted − scheduled arrival at the next stop. */
-  snapshot(nowMs: number, rtData: RTData | null, aheadSec = 6): VehiclesSnapshot {
+  snapshot(nowMs: number, rtData: RTData | null, aheadSec = 6, withTracks = false): VehiclesSnapshot {
     const t0 = Math.floor(nowMs / 1000);
     const t1 = t0 + aheadSec;
     const today = berlinYmd(nowMs);
     const vehicles: VehicleRow[] = [];
     const counts: Record<string, number> = {};
     let withRealtime = 0;
+    const tracks: number[] = [];
+    const trackOff: number[] = [];
     const MAX_LATE = 3 * 3600;
 
     for (const ymd of [addDays(today, -1), today]) {
@@ -199,6 +256,16 @@ export class TransitEngine {
         const brg = p0[0] === p1[0] && p0[1] === p1[1] ? p0[2] : bearing(p0[0], p0[1], p1[0], p1[1]);
         if (rt) withRealtime++;
         const mode = this.index.routes[pat.r].mode;
+        if (withTracks) {
+          // the stretch of track the whole train occupies from t0 to t1: [d0, d1, n, n × (lon, lat, dist)], dists relative to the tail
+          const d0 = distAt(t0);
+          const a = Math.max(pat.d[0], d0 - consistLength(consistFor(mode, this.index.routes[pat.r].name)) - 2);
+          const b = Math.max(d1, a + 0.1);
+          trackOff.push(tracks.length);
+          tracks.push(+(d0 - a).toFixed(1), +(d1 - a).toFixed(1), 0);
+          const nAt = tracks.length - 1;
+          tracks[nAt] = this.trackBetween(pi, a, b, tracks);
+        }
         counts[mode] = (counts[mode] ?? 0) + 1;
         vehicles.push([
           pat.r,
@@ -210,7 +277,7 @@ export class TransitEngine {
         ]);
       }
     }
-    return { t0, t1, vehicles, counts, withRealtime };
+    return { t0, t1, vehicles, counts, withRealtime, ...(withTracks ? { tracks: Float64Array.from(tracks), trackOff: Int32Array.from(trackOff) } : {}) };
   }
 
   private tripIdx: Map<string, number> | null = null;

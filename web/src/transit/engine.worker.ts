@@ -111,7 +111,7 @@ async function handle(req: TransitRequest): Promise<unknown> {
       if (!engine) return { status: indexState, error: indexError, version: null, realtime, t0: null, t1: null, vehicles: [], counts: {}, withRealtime: 0 };
       // The window only holds predictions up to RT_AHEAD_S past the feed time: older data would show stale delays.
       const fresh = rt && now() / 1000 - rt.feedTime < RT_AHEAD_S ? rt : null;
-      return { status: 'ready', version, realtime, ...engine.snapshot(now(), fresh) };
+      return { status: 'ready', version, realtime, ...engine.snapshot(now(), fresh, 6, true) };
     }
     case 'routes':
       return { version, routes: engine?.index.routes.map((r) => ({ name: r.name, mode: r.mode, color: lineColor(r.name, r.mode, r.color), line: lineKey(r.mode, r.name) })) ?? [] };

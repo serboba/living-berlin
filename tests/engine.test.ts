@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TransitEngine, serviceDayBase, berlinYmd } from '../shared/transit-engine.ts';
+import { TransitEngine, despikeShapes, serviceDayBase, berlinYmd } from '../shared/transit-engine.ts';
 import type { TransitIndex } from '../shared/transit.ts';
 
 describe('service day', () => {
@@ -46,6 +46,21 @@ describe('position estimation', () => {
     expect(v[0][5]).toBe(90); // heading east
     expect(v[0][6]).toBeNull(); // no realtime → no delay
   });
+  it('returns the track under the train (head at d0, tail consist-length behind)', () => {
+    const snap = eng.snapshot((base + 12 * 3600 + 60) * 1000, null, 6, true);
+    const t = snap.tracks!, o = snap.trackOff![0];
+    const [d0, d1, n] = [t[o], t[o + 1], t[o + 2]];
+    expect(n).toBeGreaterThanOrEqual(2);
+    expect(d1).toBeGreaterThan(d0);
+    const pts = t.subarray(o + 3, o + 3 + n * 3);
+    expect(pts[2]).toBe(0); // dists are relative to the tail end
+    expect(pts[(n - 1) * 3 + 2]).toBeCloseTo(d1, 0);
+    // the head point at d0 matches the vehicle row's position
+    const v = snap.vehicles[0];
+    let k = 0; while (k < n - 2 && pts[(k + 1) * 3 + 2] <= d0) k++;
+    const f = (d0 - pts[k * 3 + 2]) / (pts[(k + 1) * 3 + 2] - pts[k * 3 + 2]);
+    expect(pts[k * 3] + f * (pts[(k + 1) * 3] - pts[k * 3])).toBeCloseTo(v[1], 4);
+  });
   it('dwells at a stop', () => {
     expect(at(150)[0][1]).toBeCloseTo(13.4074, 3);
   });
@@ -65,5 +80,15 @@ describe('position estimation', () => {
   it('skips canceled trips', () => {
     const rt = { feedTime: 0, trips: new Map([['t1|20261213', { canceled: true, stops: [] }]]) };
     expect(eng.snapshot((base + 12 * 3600 + 60) * 1000, rt).vehicles).toHaveLength(0);
+  });
+});
+
+describe('despikeShapes', () => {
+  it('drops a detour to the platform pole and back, keeping distances', () => {
+    const idx = { shapes: [{ c: [0, 0, 100, 0, 100, 60, 100, 5, 200, 0], d: [0, 100, 160, 215, 315] }] } as any;
+    expect(despikeShapes(idx)).toBe(1);
+    expect(idx.shapes[0].c).toEqual([0, 0, 100, 0, 100, 5, 200, 0]);
+    expect(idx.shapes[0].d).toEqual([0, 100, 215, 315]);
+    expect(despikeShapes(idx)).toBe(0);
   });
 });

@@ -1,5 +1,6 @@
 // Public transport layer: the network drawn as glowing lines in the official BVG / S-Bahn colours, and every
-// running vehicle as a small oriented 3D model with a short light trail and a delay halo.
+// running vehicle as a chain of 3D cars on the real track (articulated trams, buses and trains) with a short light
+// trail and a delay halo.
 //
 // Data: GET /api/transit/vehicles every 5 s (each vehicle at t0 and t0 + 6 s, interpolated here every frame),
 // /api/transit/routes and /api/transit/lines when the timetable version changes, /api/transit/lines?modes=bus once
@@ -19,7 +20,7 @@ import { transitApi } from '../transit/client.ts';
 import { type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
 import { focusView, type FocusId } from '../core/focus.ts';
 import {
-  MODE_LABEL, TRAM_COLOR, BUS_COLOR, FERRY_COLOR, RAIL_COLOR,
+  MODE_LABEL, TRAM_COLOR, consistFor, consistLength, type Consist, BUS_COLOR, FERRY_COLOR, RAIL_COLOR,
   type Mode, type VehicleRow, type RoutesResponse, type LinesResponse, type TransitLine, type TripDetail,
 } from '../../../shared/transit.ts';
 
@@ -111,7 +112,76 @@ const BODY_MESH = prism([
   { z: 0.78, sx: 1, sy: 1, shade: 0.88 }, // roof bevel
   { z: 1, sx: 0.985, sy: 0.72, shade: 0 },
 ], 1);
+/** Lofted car body: a cross-section (y, z) swept along x through stations that may shrink it (cab noses).
+ *  Faces are coloured per (station segment, profile edge) so window bands, pillars and roofs read without lighting. */
+function loft(st: { x: number; sy: number; sz: number }[], prof: [number, number][], shade: (k: number, j: number) => number, capBack: number, capFront: number) {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const P = (k: number, j: number): [number, number, number] => [st[k].x, prof[j][0] * st[k].sy, prof[j][1] * st[k].sz];
+  const tri = (a: number[], b: number[], c: number[], g: number) => {
+    // wind counter-clockwise seen from outside (outside = away from the body's centre line)
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const cx = (a[0] + b[0] + c[0]) / 3, cy = (a[1] + b[1] + c[1]) / 3, cz = (a[2] + b[2] + c[2]) / 3 - 0.5;
+    const out = nx * cx * 0.15 + ny * cy + nz * cz >= 0;
+    for (const q of out ? [a, b, c] : [a, c, b]) { pos.push(q[0], q[1], q[2]); col.push(g, g, g); }
+  };
+  const m = prof.length;
+  for (let k = 0; k + 1 < st.length; k++) for (let j = 0; j < m; j++) {
+    const g = shade(k, j), j2 = (j + 1) % m;
+    const a = P(k, j), b = P(k, j2), c = P(k + 1, j2), d = P(k + 1, j);
+    tri(a, b, c, g); tri(a, c, d, g);
+  }
+  for (const [k, g] of [[0, capBack], [st.length - 1, capFront]] as const) {
+    const ctr = [st[k].x, 0, 0.5 * st[k].sz];
+    for (let j = 0; j < m; j++) tri(ctr, P(k, j), P(k, (j + 1) % m), g);
+  }
+  return { positions: { value: new Float32Array(pos), size: 3 }, colors: { value: new Float32Array(col), size: 3 } };
+}
+
+// cross-section, counter-clockwise from the front: narrow skirt, straight sides, window band, rounded roof
+const PROFILE: [number, number][] = [
+  [-0.42, 0], [0.42, 0], [0.5, 0.13], [0.5, 0.46], [0.5, 0.8], [0.43, 0.94], [0.2, 1], [-0.2, 1], [-0.43, 0.94], [-0.5, 0.8], [-0.5, 0.46], [-0.5, 0.13],
+];
+// edge j of PROFILE → part: 0 underside, 1 skirt, 2 body, 3 window band, 4 shoulder, 5 roof
+const PART = [0, 1, 2, 3, 4, 5, 5, 5, 4, 3, 2, 1];
+const PART_SHADE = [0.25, 0.55, 0.95, 0.3, 0.78, 0.9];
+const WINDOWS = 7;
+const carStations = (nose: boolean) => {
+  const st: { x: number; sy: number; sz: number }[] = [];
+  const end = nose ? 0.43 : 0.5;
+  for (let i = 0; i <= WINDOWS * 2; i++) st.push({ x: -0.5 + ((end + 0.5) * i) / (WINDOWS * 2), sy: 1, sz: 1 });
+  if (nose) st.push({ x: 0.47, sy: 0.97, sz: 0.93 }, { x: 0.5, sy: 0.86, sz: 0.74 });
+  return st;
+};
+const carShade = (nose: boolean) => (k: number, j: number) => {
+  const part = PART[j];
+  const nk = WINDOWS * 2;
+  if (nose && k >= nk) return part === 3 || part === 4 ? 0.18 : part === 5 ? 0.8 : PART_SHADE[part]; // windscreen
+  if (part === 3) return k === 0 || k === nk - 1 || k % 2 === 0 ? 0.82 : 0.3; // window pillars
+  if (part === 2 && k % 4 === 1) return 0.82; // door seams
+  return PART_SHADE[part];
+};
+/** Car with a driver's cab at +x (first car; mirrored for the last one). */
+const CAB_MESH = loft(carStations(true), PROFILE, carShade(true), 0.45, 0.4);
+/** Middle car / trailer section. */
+const MID_MESH = loft(carStations(false), PROFILE, carShade(false), 0.3, 0.3);
+
 const PLATE_MESH = prism([{ z: 0, sx: 1, sy: 1, shade: 1 }, { z: 1, sx: 1, sy: 1, shade: 0 }], 1, 0.03, 0.5);
+
+/** Point at distance d along a track [lon, lat, dist, ...] (linear extrapolation past either end). */
+function trackAt(t: Float64Array, d: number): [number, number] {
+  const n = t.length / 3;
+  let k = 0;
+  if (d >= t[(n - 1) * 3 + 2]) k = n - 2;
+  else while (k < n - 2 && t[(k + 1) * 3 + 2] <= d) k++;
+  // skip zero-length segments for the extrapolation direction
+  let k2 = k + 1;
+  while (k2 < n - 1 && t[k2 * 3 + 2] - t[k * 3 + 2] < 0.05) k2++;
+  const d0 = t[k * 3 + 2], d1 = t[k2 * 3 + 2];
+  const f = d1 > d0 ? (d - d0) / (d1 - d0) : 0;
+  return [t[k * 3] + f * (t[k2 * 3] - t[k * 3]), t[k * 3 + 1] + f * (t[k2 * 3 + 1] - t[k * 3 + 1])];
+}
 
 // ---------- state ----------
 
@@ -128,6 +198,14 @@ interface Veh {
   angFrom: number; angT: number;
   born: number; died: number; // server-clock seconds; died = 0 while alive
   hist: number[]; // [t, lon, lat, ...] past positions for the trail
+  cons: Consist;
+  len: number; // whole consist, metres
+  trk: Float64Array | null; // track under the train: [lon, lat, dist, ...], dist from the tail end
+  d0: number; d1: number; // head distance along trk at t0 / t1
+  // per-frame scratch for the car pass
+  pt?: (d: number) => [number, number];
+  hx: number; hy: number; // displayed head position
+  carF?: number; carPad?: number; carMp?: [number, number, number, number, number, number, number];
   x: number; y: number; ang: number; shown: boolean; // last displayed state
 }
 
@@ -177,14 +255,23 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
   // typed attribute buffers, sized to `list`
   let pos = new Float32Array(0);
-  let bodyMat = new Float32Array(0);
-  let plateMat = new Float32Array(0);
   let bodyCol = new Uint8Array(0);
   let ghostCol = new Uint8Array(0);
   let plateCol = new Uint8Array(0);
   let glowCol = new Uint8Array(0);
   let glowRadius = new Float32Array(0); // px, focus views only
-  let platePos = new Float32Array(0);
+  // per car (cars of all vehicles; cabs first so the cab and middle-car layers can share one buffer)
+  let nCars = 0, nCabs = 0;
+  let carVeh = new Int32Array(0); // vehicle index in `list`
+  let carNo = new Int16Array(0); // position in its consist (0 = front)
+  let carFlip = new Uint8Array(0); // rear cab: mesh turned around
+  let carPos = new Float32Array(0);
+  let carMat = new Float32Array(0);
+  let carPlatePos = new Float32Array(0);
+  let carPlateMat = new Float32Array(0);
+  let carBody = new Uint8Array(0);
+  let carGhost = new Uint8Array(0);
+  let carPlate = new Uint8Array(0);
   let colorsDirty = true;
 
   let focus: FocusId = 'all';
@@ -204,6 +291,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const serverNow = () => Date.now() / 1000 + clockOffset;
+  // debug hook (tests, console): window.__transit.vehicles()
+  (globalThis as { __transit?: unknown }).__transit = {
+    vehicles: () => list.filter((v) => !v.died).map((v) => ({ key: v.key, mode: v.mode, line: routes[v.r]?.name, x: v.x, y: v.y, ang: v.ang, cars: v.cons.lens.length })),
+  };
 
   // ---------- fetching ----------
 
@@ -266,7 +357,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         offsets.push(off);
         if (offsets.length > 6) offsets.shift();
         clockOffset = Math.max(...offsets);
-        ingest(d.vehicles as VehicleRow[], d.t0, d.t1);
+        ingest(d.vehicles as VehicleRow[], d.t0, d.t1, d.tracks, d.trackOff);
         stats.counts = d.counts ?? {};
       }
       // set after the snapshot is in, so the panel never says "no vehicles running" while they are being placed
@@ -281,13 +372,13 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
   // ---------- snapshot ingestion ----------
 
-  function ingest(rows: VehicleRow[], t0: number, t1: number) {
+  function ingest(rows: VehicleRow[], t0: number, t1: number, tracks?: Float64Array, trackOff?: Int32Array) {
     const now = serverNow();
     if (!baseT) baseT = t0 - 60;
     const seen = new Set<string>();
     let live = 0, onTime = 0, warn = 0, bad = 0;
-    for (const row of rows) {
-      const [r, lon0, lat0, lon1, lat1, brg, delay, key] = row;
+    for (let ri = 0; ri < rows.length; ri++) {
+      const [r, lon0, lat0, lon1, lat1, brg, delay, key] = rows[ri];
       seen.add(key);
       const route = routes[r];
       const mode = route?.mode ?? 'bus';
@@ -302,15 +393,17 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
           key, r, mode, lon0, lat0, lon1, lat1, t0, t1, brg, delay,
           offLon: 0, offLat: 0, offT: 0, angFrom: brg, angT: 0,
           born: vehicles.size === 0 && list.length === 0 ? now - FADE_S * Math.random() : now, died: 0,
-          hist: [], x: lon0, y: lat0, ang: brg, shown: false,
+          hist: [], x: lon0, y: lat0, hx: lon0, hy: lat0, ang: brg, shown: false,
+          cons: consistFor(mode, route?.name ?? ''), len: 0, trk: null, d0: 0, d1: 0,
         };
+        v.len = consistLength(v.cons);
         vehicles.set(key, v);
       } else {
         // blend from where it is drawn now to the new estimate
         const f = Math.min(1.5, Math.max(0, (now - t0) / (t1 - t0)));
         const nx = lon0 + f * (lon1 - lon0), ny = lat0 + f * (lat1 - lat0);
         if (v.shown) {
-          const dx = v.x - nx, dy = v.y - ny;
+          const dx = v.hx - nx, dy = v.hy - ny;
           // big jumps (detours, realtime corrections of minutes) are not worth sliding across the map
           const far = Math.abs(dx) > 0.004 || Math.abs(dy) > 0.0025;
           v.offLon = far ? 0 : dx; v.offLat = far ? 0 : dy; v.offT = now;
@@ -318,6 +411,11 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         }
         Object.assign(v, { r, mode, lon0, lat0, lon1, lat1, t0, t1, brg, delay });
       }
+      if (tracks && trackOff) {
+        const o = trackOff[ri], n = tracks[o + 2];
+        v.d0 = tracks[o]; v.d1 = tracks[o + 1];
+        v.trk = tracks.subarray(o + 3, o + 3 + n * 3);
+      } else v.trk = null;
       // trail history: one point per snapshot, kept for TRAIL_S + a margin
       const h = v.hist;
       if (!h.length || h[h.length - 3] < t0) h.push(t0, lon0, lat0);
@@ -332,12 +430,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
     buildTrails();
 
+    layoutCars();
     const n = list.length;
     if (pos.length !== n * 3) {
       pos = new Float32Array(n * 3);
-      platePos = new Float32Array(n * 3);
-      bodyMat = new Float32Array(n * 12);
-      plateMat = new Float32Array(n * 12);
       bodyCol = new Uint8Array(n * 4);
       ghostCol = new Uint8Array(n * 4);
       plateCol = new Uint8Array(n * 4);
@@ -345,6 +441,29 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       glowRadius = new Float32Array(n);
     }
     colorsDirty = true;
+  }
+
+  /** One instance per car: every vehicle's front cab, then rear cabs, then middle cars / trailers. */
+  function layoutCars() {
+    const cabs: number[] = [], mids: number[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i], k = v.cons.lens.length;
+      const rearCab = k > 1 && v.mode !== 'bus';
+      cabs.push(i, 0, 0);
+      if (rearCab) cabs.push(i, k - 1, 1);
+      for (let c = 1; c < (rearCab ? k - 1 : k); c++) mids.push(i, c, 0);
+    }
+    nCabs = cabs.length / 3;
+    nCars = nCabs + mids.length / 3;
+    if (carVeh.length < nCars) {
+      const cap = Math.ceil(nCars * 1.2);
+      carVeh = new Int32Array(cap); carNo = new Int16Array(cap); carFlip = new Uint8Array(cap);
+      carPos = new Float32Array(cap * 3); carMat = new Float32Array(cap * 12);
+      carPlatePos = new Float32Array(cap * 3); carPlateMat = new Float32Array(cap * 12);
+      carBody = new Uint8Array(cap * 4); carGhost = new Uint8Array(cap * 4); carPlate = new Uint8Array(cap * 4);
+    }
+    const all = cabs.concat(mids);
+    for (let c = 0; c < nCars; c++) { carVeh[c] = all[c * 3]; carNo[c] = all[c * 3 + 1]; carFlip[c] = all[c * 3 + 2]; }
   }
 
   /** Trails: past points + the position at t1; the GPU clips the path at currentTime. */
@@ -384,6 +503,12 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       const a = sel ? 240 : late ? 240 : under ? 170 : v.delay === null ? 110 : 150;
       plateCol.set([halo[0], halo[1], halo[2], a * shown], i * 4);
     }
+    for (let c = 0; c < nCars; c++) {
+      const i = carVeh[c];
+      carBody.set(bodyCol.subarray(i * 4, i * 4 + 4), c * 4);
+      carGhost.set(ghostCol.subarray(i * 4, i * 4 + 4), c * 4);
+      carPlate.set(plateCol.subarray(i * 4, i * 4 + 4), c * 4);
+    }
     colorsDirty = false;
   }
 
@@ -404,33 +529,68 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       const y = v.lat0 + f * (v.lat1 - v.lat0) + v.offLat * e;
       const ang = v.angT ? v.angFrom + angDiff(v.angFrom, v.brg) * smooth((now - v.angT) / TURN_S) : v.brg;
       const appear = !inFocus(v.mode) ? 0 : v.died ? 1 - clamp01((now - v.died) / FADE_S) : smooth((now - v.born) / FADE_S);
-      v.x = x; v.y = y; v.ang = ang; v.shown = true;
 
       const s = SPEC[v.mode];
       const sel = v.key === selectedKey;
       const boost = focusModes ? FOCUS_GROW : 1;
-      const kx = Math.max(1, (s.minLen * boost * mpp) / s.len);
-      const ky = Math.max(1, (s.minWid * boost * mpp) / s.wid);
+      const kx = Math.max(1, (s.minLen * boost * mpp) / v.len);
+      const ky = Math.max(1, (s.minWid * boost * mpp) / v.cons.wid);
       const kz = Math.min(ky, 2.5);
       const grow = sel ? 1.2 : 1;
-      const L = s.len * kx * appear * grow, W = s.wid * ky * appear * grow, H = s.hgt * kz * appear * grow * (v.mode === 'ubahn' ? 0.8 : 1);
-      const yaw = ((90 - ang) * Math.PI) / 180;
-      const c = Math.cos(yaw), sn = Math.sin(yaw);
-      const o = i * 12;
-      bodyMat[o] = L * c; bodyMat[o + 1] = L * sn; bodyMat[o + 2] = 0;
-      bodyMat[o + 3] = -W * sn; bodyMat[o + 4] = W * c; bodyMat[o + 5] = 0;
-      bodyMat[o + 6] = 0; bodyMat[o + 7] = 0; bodyMat[o + 8] = H;
-      bodyMat[o + 9] = 0; bodyMat[o + 10] = 0; bodyMat[o + 11] = 0;
+      const W = v.cons.wid * ky * appear * grow, H = v.cons.hgt * kz * appear * grow * (v.mode === 'ubahn' ? 0.8 : 1);
+      // the train as a chain of cars on the real track: each car's ends sit on the track (kinematic chain), so long
+      // trains bend through curves. Zoomed out, the chain is stretched about its head so it stays readable.
+      const head = v.d0 + Math.min(1.5, Math.max(0, f)) * (v.d1 - v.d0);
+      const trk = v.trk && v.trk.length >= 6 ? v.trk : null;
+      const hp = trk ? trackAt(trk, head) : [x, y];
+      const hx = trk ? hp[0] + v.offLon * e : x, hy = trk ? hp[1] + v.offLat * e : y;
+      const mLon = 111320 * Math.cos((hy * Math.PI) / 180), mLat = 110540;
+      const ha = ((90 - ang) * Math.PI) / 180, hc = Math.cos(ha), hs = Math.sin(ha);
+      const pt = trk
+        ? (d: number): [number, number] => {
+          const q = trackAt(trk, d);
+          return [hx + (q[0] + v.offLon * e - hx) * kx, hy + (q[1] + v.offLat * e - hy) * kx];
+        }
+        : (d: number): [number, number] => [hx + ((d - head) * kx * hc) / mLon, hy + ((d - head) * kx * hs) / mLat];
+      const mid = pt(head - v.len / 2);
+      v.x = mid[0]; v.y = mid[1]; v.hx = hx; v.hy = hy; v.ang = ang; v.shown = true;
+      v.carF = head; v.carMp = [mLon, mLat, kx, W, H, appear * grow, s.z];
       const pad = ((sel ? 5 + 4 * pulse : v.delay !== null && v.delay >= 120 ? 3.4 : 2.4) * mpp + 0.6) * appear;
-      const PL = L + 2 * pad, PW = W + 2 * pad;
-      plateMat[o] = PL * c; plateMat[o + 1] = PL * sn; plateMat[o + 2] = 0;
-      plateMat[o + 3] = -PW * sn; plateMat[o + 4] = PW * c; plateMat[o + 5] = 0;
-      plateMat[o + 6] = 0; plateMat[o + 7] = 0; plateMat[o + 8] = 0.25;
-      plateMat[o + 9] = 0; plateMat[o + 10] = 0; plateMat[o + 11] = 0;
+      v.carPad = pad;
       // focus ring: around the whole vehicle (long trains too), 10–24 px
-      if (focusModes) glowRadius[i] = Math.min(24, Math.max(10, (0.5 * Math.max(L, W)) / mpp + 4)) * appear;
-      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = s.z;
-      platePos[i * 3] = x; platePos[i * 3 + 1] = y; platePos[i * 3 + 2] = 0.05;
+      if (focusModes) glowRadius[i] = Math.min(24, Math.max(10, (0.5 * v.len * kx) / mpp + 4)) * appear;
+      pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = s.z;
+      v.pt = pt;
+    }
+    // cars
+    for (let c = 0; c < nCars; c++) {
+      const v = list[carVeh[c]];
+      if (!v.pt || !v.carMp) continue;
+      const k = carNo[c];
+      let front = v.carF!;
+      for (let j = 0; j < k; j++) front -= v.cons.lens[j] + v.cons.gap;
+      const len = v.cons.lens[k];
+      const F = v.pt(front), R = v.pt(front - len);
+      const [mLon, mLat, kx, W, H, sc, z] = v.carMp;
+      let dx = (F[0] - R[0]) * mLon, dy = (F[1] - R[1]) * mLat;
+      if (dx * dx + dy * dy < 1e-6) { const a = ((90 - v.ang) * Math.PI) / 180; dx = Math.cos(a); dy = Math.sin(a); }
+      let yaw = Math.atan2(dy, dx);
+      if (carFlip[c]) yaw += Math.PI;
+      const L = len * kx * sc;
+      const co = Math.cos(yaw), sn = Math.sin(yaw);
+      const o = c * 12;
+      carMat[o] = L * co; carMat[o + 1] = L * sn; carMat[o + 2] = 0;
+      carMat[o + 3] = -W * sn; carMat[o + 4] = W * co; carMat[o + 5] = 0;
+      carMat[o + 6] = 0; carMat[o + 7] = 0; carMat[o + 8] = H;
+      carMat[o + 9] = 0; carMat[o + 10] = 0; carMat[o + 11] = 0;
+      const PL = L + 2 * v.carPad!, PW = W + 2 * v.carPad!;
+      carPlateMat[o] = PL * co; carPlateMat[o + 1] = PL * sn; carPlateMat[o + 2] = 0;
+      carPlateMat[o + 3] = -PW * sn; carPlateMat[o + 4] = PW * co; carPlateMat[o + 5] = 0;
+      carPlateMat[o + 6] = 0; carPlateMat[o + 7] = 0; carPlateMat[o + 8] = 0.25;
+      carPlateMat[o + 9] = 0; carPlateMat[o + 10] = 0; carPlateMat[o + 11] = 0;
+      const cx = (F[0] + R[0]) / 2, cy = (F[1] + R[1]) / 2;
+      carPos[c * 3] = cx; carPos[c * 3 + 1] = cy; carPos[c * 3 + 2] = z;
+      carPlatePos[c * 3] = cx; carPlatePos[c * 3 + 1] = cy; carPlatePos[c * 3 + 2] = 0.05;
     }
     return { now, zoom, mpp };
   }
@@ -588,35 +748,27 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         lineWidthUnits: 'pixels', getLineWidth: 1.6, opacity: 0.85, parameters: ON_TOP,
       }));
     }
-    // halo plate on the ground: delay colour (green / amber / red), white pulse when selected
+    // halo plate under every car: delay colour (green / amber / red), white pulse when selected
+    const cars = (from: number, to: number, mat: Float32Array, p: Float32Array, col: Uint8Array) => ({ length: to - from, attributes: {
+      getPosition: { value: p.subarray(from * 3, to * 3), size: 3 },
+      instanceModelMatrix: { value: mat.subarray(from * 12, to * 12), size: 12 },
+      getColor: { value: col.subarray(from * 4, to * 4), size: 4, normalized: true },
+    } }) as any;
     out.push(new SimpleMeshLayer({
       id: 'transit-halo', mesh: PLATE_MESH as any,
-      data: { length: n, attributes: {
-        getPosition: { value: platePos, size: 3 },
-        instanceModelMatrix: { value: plateMat, size: 12 },
-        getColor: { value: plateCol, size: 4, normalized: true },
-      } } as any,
+      data: cars(0, nCars, carPlateMat, carPlatePos, carPlate),
       material: false, pickable: true,
       parameters: focused ? ON_TOP : NO_DEPTH_WRITE,
     }));
+    // cabs and middle cars are separate meshes over one shared buffer (cabs first)
+    const kinds = [['cab', CAB_MESH, 0, nCabs], ['mid', MID_MESH, nCabs, nCars]] as const;
     // x-ray ghost: a faint copy drawn through buildings so vehicles never vanish completely at high pitch
-    if (opts.ghost !== false && !focused) out.push(new SimpleMeshLayer({
-      id: 'transit-ghost', mesh: BODY_MESH as any,
-      data: { length: n, attributes: {
-        getPosition: { value: pos, size: 3 },
-        instanceModelMatrix: { value: bodyMat, size: 12 },
-        getColor: { value: ghostCol, size: 4, normalized: true },
-      } } as any,
-      material: false,
-      parameters: XRAY,
+    if (opts.ghost !== false && !focused) for (const [k, mesh, a, b] of kinds) if (b > a) out.push(new SimpleMeshLayer({
+      id: `transit-ghost-${k}`, mesh: mesh as any, data: cars(a, b, carMat, carPos, carGhost),
+      material: false, parameters: XRAY,
     }));
-    out.push(new SimpleMeshLayer({
-      id: 'transit-vehicles', mesh: BODY_MESH as any,
-      data: { length: n, attributes: {
-        getPosition: { value: pos, size: 3 },
-        instanceModelMatrix: { value: bodyMat, size: 12 },
-        getColor: { value: bodyCol, size: 4, normalized: true },
-      } } as any,
+    for (const [k, mesh, a, b] of kinds) if (b > a) out.push(new SimpleMeshLayer({
+      id: k === 'cab' ? 'transit-vehicles' : 'transit-vehicles-mid', mesh: mesh as any, data: cars(a, b, carMat, carPos, carBody),
       material: false,
       pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90],
       ...(focused ? { parameters: XRAY } : {}),
@@ -769,8 +921,9 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
     select(info: PickingInfo) {
       const id = info.layer?.id;
-      if (id !== 'transit-vehicles' && id !== 'transit-halo') return null;
-      const v = list[info.index];
+      if (id !== 'transit-vehicles' && id !== 'transit-vehicles-mid' && id !== 'transit-halo') return null;
+      const c = info.index + (id === 'transit-vehicles-mid' ? nCabs : 0);
+      const v = c >= 0 && c < nCars ? list[carVeh[c]] : undefined;
       if (!v) return null;
       return makeSelection(v.key);
     },

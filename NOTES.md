@@ -242,3 +242,16 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 - First-visit tutorial in 6 steps with Next/Skip (localStorage `lb-tour-done`; `?tour` forces it).
 - Fixed: the counter animation showed "-32 Vehicles" when a rAF timestamp came before t0.
 - Observed: at ~23:00 Berlin time the VBB GTFS-RT feed returned 200 with 35 bytes (0 trips). The app falls back to timetable-only positions ("no live data"). This is an upstream issue, not our bug.
+
+## Articulated vehicles (Dec 2026)
+- Every vehicle is drawn as a chain of cars on the real track (a kinematic chain). The engine's snapshot now also
+  returns the track under each train (`tracks`/`trackOff`, opt-in), and the client places each car's front and rear on
+  that polyline every frame, so trains bend through curves.
+- Consists are in `shared/transit.ts` `consistFor`: U1–U3 8 × 12.5 m, U4 4 × 12.5 m, large-profile 6 × 16 m,
+  S-Bahn 6 × 18.4 m, regional 5 × 26.8 m, Metro trams 5 sections (others 4), articulated M/X buses, double-deckers on
+  100/200/300/M19/M29.
+- New lofted meshes: a cab car (sloped windscreen) and a middle car, with window pillars, door seams and a rounded roof.
+  Cabs and middle cars share one instance buffer (cabs first), so the layers are `transit-vehicles` and `transit-vehicles-mid`.
+- Found and fixed: VBB shapes detour to each stop's platform pole and back (~30k spikes, mostly S-Bahn/bus/regional).
+  `despikeShapes` drops them at index load (~130 ms), which also removes zig-zags from the drawn network and twitching at stops.
+- Debug hook: `window.__transit.vehicles()`.
