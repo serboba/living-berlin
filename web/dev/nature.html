@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dev: rivers, air, power, space, warnings</title>
+  <style>
+    #panel { position: absolute; top: 12px; left: 12px; z-index: 5; width: 380px; max-height: calc(100vh - 24px); overflow: auto; padding: 10px 12px;
+      border-radius: 10px; background: rgba(12, 16, 24, 0.74); color: #e8edf5; font: 11.5px/1.45 system-ui, sans-serif; backdrop-filter: blur(6px); }
+    #panel h3 { margin: 8px 0 2px; font-size: 12px; color: #fff; }
+    #panel .sum { color: #cfe0f5; }
+    #panel .st { color: #9fb3c8; }
+    #panel i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+    #sel { position: absolute; right: 12px; top: 12px; z-index: 5; width: 340px; padding: 10px 12px; border-radius: 10px; background: rgba(12, 16, 24, 0.8);
+      color: #e8edf5; font: 11.5px/1.45 system-ui, sans-serif; white-space: pre-wrap; }
+    #sel:empty { display: none; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="panel"></div>
+  <div id="sel"></div>
+  <script type="module" src="./nature.ts"></script>
+</body>
+</html>

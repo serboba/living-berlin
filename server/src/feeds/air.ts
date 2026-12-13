@@ -1,12 +1,18 @@
 // Air quality in Berlin: the state's BLUME monitoring network (Berliner Luftgüte-Messnetz, SenMVKU) via
 // https://luftdaten.berlin.de/api — licence dl-de/by-2.0. Hourly values (µg/m³) for PM2.5, PM10, NO2 and O3 per
-// station plus Berlin's own air-quality index (LQI, grade 1–6). We compute the European Air Quality Index band from the
-// concentrations (EEA bands, see EAQI below). Values update hourly; we poll every 20 minutes (6 small requests).
+// station plus Berlin's own air-quality index (LQI, grade 1–6). BLUME's public component API leaves out some
+// station/pollutant pairs (e.g. NO2 at background stations), so gaps are filled from the Umweltbundesamt Air Data API
+// v4 (same stations, matched by EU code; dl-de/by-2.0). We compute the European Air Quality Index band from the
+// concentrations (EEA bands, see EAQI below). Values update hourly; we poll every 20 minutes (7 small requests;
+// the UBA station list once a day).
 import type { Connector } from '../core/connector.ts';
 import { getJsonOk, num, str } from './_nature-util.ts';
 
 const API = 'https://luftdaten.berlin.de/api';
+const UBA = 'https://luftdaten.umweltbundesamt.de/api/air-data/v4';
 const STATIONS_TTL = 24 * 3_600_000;
+/** UBA v4 component ids. */
+const UBA_COMPONENT: Record<number, Pollutant> = { 9: 'pm25', 1: 'pm10', 5: 'no2', 3: 'o3' };
 
 export type Pollutant = 'pm25' | 'pm10' | 'no2' | 'o3';
 export const POLLUTANTS: Pollutant[] = ['pm25', 'pm10', 'no2', 'o3'];
@@ -50,6 +56,8 @@ export interface AirStation {
   lqi: number | null; // Berlin LQI grade 1 (very good) .. 6 (very poor)
   aqi: number | null; // EAQI band 1..6 (worst pollutant)
   dominant: Pollutant | null; // pollutant that sets the band
+  /** Which network delivered each value: BLUME directly, or UBA (same station, filled gap). */
+  src: Partial<Record<Pollutant, 'BLUME' | 'UBA'>>;
 }
 
 export interface AirData {
@@ -59,8 +67,10 @@ export interface AirData {
   city: { aqi: number | null; label: string | null; worst: string | null; median: Record<Pollutant, number | null>; reporting: number };
 }
 
-export function normalizeStationList(list: any[]): Omit<AirStation, 't' | Pollutant | 'lqi' | 'aqi' | 'dominant'>[] {
-  const out: Omit<AirStation, 't' | Pollutant | 'lqi' | 'aqi' | 'dominant'>[] = [];
+type StationMeta = Omit<AirStation, 't' | Pollutant | 'lqi' | 'aqi' | 'dominant' | 'src'>;
+
+export function normalizeStationList(list: any[]): StationMeta[] {
+  const out: StationMeta[] = [];
   for (const s of Array.isArray(list) ? list : []) {
     if (!s?.active || s.measuringEnd) continue;
     const lon = num(s.lng), lat = num(s.lat), code = str(s.code);
@@ -112,23 +122,73 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
 };
 
+/** Milliseconds offset of Europe/Berlin from UTC at instant `ms`. */
+function berlinOffset(ms: number): number {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+}
+
+/** "2026-12-13 17:00:00" in Berlin local time (CET/CEST) → ms epoch. */
+export function berlinLocalMs(s: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
+  if (!m) return NaN;
+  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0));
+  const t = guess - berlinOffset(guess);
+  return guess - berlinOffset(t);
+}
+
+/** UBA station list → EU code ("DEBE010") → UBA station id ("121"). */
+export function ubaIdsByEuCode(j: any): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const [id, row] of Object.entries<any>(j?.data ?? {})) {
+    if (Array.isArray(row) && typeof row[1] === 'string' && row[1].startsWith('DEBE') && !row[6]) m.set(row[1], String(id));
+  }
+  return m;
+}
+
+/** UBA v4 /airquality response → per UBA station id: latest value per pollutant. */
+export function ubaLatest(j: any): Map<string, Partial<Record<Pollutant, { t: number; v: number }>>> {
+  const out = new Map<string, Partial<Record<Pollutant, { t: number; v: number }>>>();
+  for (const [id, hours] of Object.entries<any>(j?.data ?? {})) {
+    const rec: Partial<Record<Pollutant, { t: number; v: number }>> = {};
+    for (const row of Object.values<any>(hours ?? {})) {
+      if (!Array.isArray(row)) continue;
+      const t = berlinLocalMs(String(row[0])); // end of the hour
+      if (!Number.isFinite(t)) continue;
+      for (const c of row.slice(3)) {
+        if (!Array.isArray(c)) continue;
+        const p = UBA_COMPONENT[c[0]], v = num(c[1]);
+        if (!p || v === null) continue;
+        if (!rec[p] || t > rec[p]!.t) rec[p] = { t, v };
+      }
+    }
+    out.set(id, rec);
+  }
+  return out;
+}
+
 /** Combine station metadata, component values and LQI into AirData. Values older than 3 h are dropped. */
 export function buildAir(
-  stations: ReturnType<typeof normalizeStationList>,
+  stations: StationMeta[],
   comps: Record<Pollutant, Map<string, { t: number; v: number }>>,
   lqi: Map<string, { t: number; v: number }>,
   nowMs = Date.now(),
+  uba?: { ids: Map<string, string>; latest: Map<string, Partial<Record<Pollutant, { t: number; v: number }>>> },
 ): AirData {
   const maxAge = 3 * 3_600_000;
   const out: AirStation[] = [];
   let newest = 0;
   for (const s of stations) {
-    const st: AirStation = { ...s, t: null, pm25: null, pm10: null, no2: null, o3: null, lqi: null, aqi: null, dominant: null };
+    const st: AirStation = { ...s, t: null, pm25: null, pm10: null, no2: null, o3: null, lqi: null, aqi: null, dominant: null, src: {} };
+    const ubaRec = uba && s.euCode ? uba.latest.get(uba.ids.get(s.euCode) ?? '') : undefined;
     let tMax = 0;
     for (const p of POLLUTANTS) {
-      const x = comps[p].get(s.code);
+      let x = comps[p].get(s.code), from: 'BLUME' | 'UBA' = 'BLUME';
+      if (!x || nowMs - x.t > maxAge) { x = ubaRec?.[p]; from = 'UBA'; }
       if (!x || nowMs - x.t > maxAge) continue;
       st[p] = x.v;
+      st.src[p] = from;
       tMax = Math.max(tMax, x.t);
     }
     const l = lqi.get(s.code);
@@ -157,12 +217,24 @@ export function buildAir(
   };
 }
 
-let stationCache: { at: number; list: ReturnType<typeof normalizeStationList> } | null = null;
+let stationCache: { at: number; list: StationMeta[] } | null = null;
+let ubaIds: { at: number; ids: Map<string, string> } | null = null;
+
+/** UBA v4 query window: the last 3 hours in Berlin local time (hours are 1..24, "24" = midnight end). */
+function ubaWindow(nowMs: number): string {
+  const part = (ms: number) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' })
+      .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+    return { date: `${p.year}-${p.month}-${p.day}`, hour: +p.hour + 1 };
+  };
+  const a = part(nowMs - 3 * 3_600_000), b = part(nowMs);
+  return `date_from=${a.date}&time_from=${a.hour}&date_to=${b.date}&time_to=${b.hour}`;
+}
 
 const blume: Connector<AirData> = {
   id: 'air-quality',
   intervalMs: 20 * 60_000,
-  attribution: 'Air quality: Berliner Luftgüte-Messnetz (BLUME), SenMVKU Berlin, dl-de/by-2.0',
+  attribution: 'Air quality: Berliner Luftgüte-Messnetz (BLUME), SenMVKU Berlin; Umweltbundesamt, Daten der Länder und des Bundes (dl-de/by-2.0)',
   async fetch() {
     if (!stationCache || Date.now() - stationCache.at > STATIONS_TTL) {
       const list = normalizeStationList(await getJsonOk<any[]>(`${API}/stations`));
@@ -173,7 +245,14 @@ const blume: Connector<AirData> = {
     for (const p of POLLUTANTS) comps[p] = latestByStation(await getJsonOk<any[]>(`${API}/components/${COMPONENT[p]}/data`));
     let lqi = new Map<string, { t: number; v: number }>();
     try { lqi = lqiByStation(await getJsonOk<any[]>(`${API}/lqis/data`)); } catch (e) { console.warn('[air-quality] lqi:', e instanceof Error ? e.message : e); }
-    const d = buildAir(stationCache.list, comps, lqi);
+    let uba: Parameters<typeof buildAir>[4];
+    try {
+      if (!ubaIds || Date.now() - ubaIds.at > STATIONS_TTL) ubaIds = { at: Date.now(), ids: ubaIdsByEuCode(await getJsonOk(`${UBA}/stations/json?lang=en`, 30_000)) };
+      uba = { ids: ubaIds.ids, latest: ubaLatest(await getJsonOk(`${UBA}/airquality/json?${ubaWindow(Date.now())}&lang=en`, 30_000)) };
+    } catch (e) {
+      console.warn('[air-quality] UBA gap fill:', e instanceof Error ? e.message : e);
+    }
+    const d = buildAir(stationCache.list, comps, lqi, Date.now(), uba);
     if (!d.stations.length) throw new Error('no recent BLUME measurements');
     return d;
   },

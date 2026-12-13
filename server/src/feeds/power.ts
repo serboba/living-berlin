@@ -96,8 +96,10 @@ const energyCharts: Connector<PowerData> = {
   intervalMs: 15 * 60_000,
   attribution: 'Power mix: Energy-Charts.info (Fraunhofer ISE), CC BY 4.0; prices: Bundesnetzagentur | SMARD.de, CC BY 4.0',
   async fetch() {
-    const start = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 16) + 'Z';
-    const power = normalizePower(await getJsonOk(`${API}/public_power?country=de&start=${encodeURIComponent(start)}`, 30_000));
+    // `start` as a plain date (the API mis-handles encoded date-times): the Berlin calendar day of six hours ago,
+    // i.e. today's data, plus yesterday evening's just after midnight (≈10–20 KB).
+    const start = new Date(Date.now() - 6 * 3_600_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+    const power = normalizePower(await getJsonOk(`${API}/public_power?country=de&start=${start}`, 30_000));
     let price: PowerData['price'] = null;
     try { price = normalizePrice(await getJsonOk(`${API}/v2/price_current?bzn=DE-LU`)); } catch (e) { console.warn('[energy-charts] price:', e instanceof Error ? e.message : e); }
     return { ...power, price };

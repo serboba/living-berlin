@@ -4,7 +4,9 @@
 //  - Call a Bike (Deutsche Bahn Connect), Germany-wide GBFS 2.3 bundled by MobiData BW (NVBW), filtered to Berlin.
 //    MobiData BW publishes its "Bikesharing" data profile (which lists DB Call a Bike, coverage "Deutschlandweit")
 //    under dl-de/by-2.0.
-//  - Dott geofencing: the no-ride zones (ride_allowed = false), refreshed every 6 h.
+//  - Dott geofencing: zones where a ride may not start or end (GBFS `ride_allowed: false`), refreshed every 6 h.
+//    In Berlin every such zone has `ride_through_allowed: true`, so they are no-parking zones, not no-ride zones;
+//    zones with `station_parking: true` allow parking at stations (Jelbi hubs / virtual stations) only.
 // Polling follows the feeds' ttl: Dott free_bike_status ttl 300 s, Call a Bike station_status/free_bike_status 240 s.
 import { getJson, type Connector } from '../core/connector.ts';
 import { inBerlin } from '../../../shared/geo.ts';
@@ -63,17 +65,23 @@ export const dottScooters: Connector<ScooterData> = {
 
 export interface ZoneData {
   /** Each zone: rings as flat [lon, lat, lon, lat, ...] arrays (first ring outer, then holes). */
-  noRide: number[][][];
+  noParking: number[][][]; // rides can't end (or start) here
+  hubsOnly: number[][][]; // rides can end only at a station / hub here
+  noRideThrough: number; // zones where riding through is forbidden too (0 in Berlin at the time of writing)
   lastUpdated: number;
 }
 
 export function normalizeDottZones(gz: any): ZoneData {
   const feats: any[] = gz?.data?.geofencing_zones?.features;
   if (!Array.isArray(feats)) throw new Error('Dott: geofencing_zones without features');
-  const noRide: ZoneData['noRide'] = [];
+  const noParking: ZoneData['noParking'] = [];
+  const hubsOnly: ZoneData['hubsOnly'] = [];
+  let noRideThrough = 0;
   for (const f of feats) {
     const rules: any[] = f?.properties?.rules ?? [];
     if (!rules.length || !rules.every((r) => r.ride_allowed === false)) continue;
+    if (rules.some((r) => r.ride_through_allowed === false)) noRideThrough++;
+    const target = rules.every((r) => r.station_parking === true) ? hubsOnly : noParking;
     const g = f.geometry;
     const polys: number[][][][] = g?.type === 'MultiPolygon' ? g.coordinates : g?.type === 'Polygon' ? [g.coordinates] : [];
     for (const poly of polys) {
@@ -89,16 +97,16 @@ export function normalizeDottZones(gz: any): ZoneData {
       }).filter((r) => r.length >= 8);
       if (!rings.length) continue;
       if (!inBerlin(rings[0][0], rings[0][1])) continue;
-      noRide.push(rings);
+      target.push(rings);
     }
   }
-  return { noRide, lastUpdated: (typeof gz.last_updated === 'number' ? gz.last_updated : Date.now() / 1000) * 1000 };
+  return { noParking, hubsOnly, noRideThrough, lastUpdated: (typeof gz.last_updated === 'number' ? gz.last_updated : Date.now() / 1000) * 1000 };
 }
 
 export const dottZones: Connector<ZoneData> = {
   id: 'dott-zones',
   intervalMs: 6 * 3600_000,
-  attribution: 'E-scooter no-ride zones: Dott Berlin (GBFS geofencing, CC BY 4.0)',
+  attribution: 'E-scooter parking zones: Dott Berlin (GBFS geofencing, CC BY 4.0)',
   async fetch() {
     const url = await discover(DOTT);
     const g = url('geofencing_zones');
