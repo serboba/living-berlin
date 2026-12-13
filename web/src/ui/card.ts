@@ -10,7 +10,7 @@ function setValue(dd: Element, v: string): void {
   if (!url) { if (a || dd.textContent !== v) dd.textContent = v; return; }
   if (a?.getAttribute('href') === url) return;
   let label = url;
-  try { const u = new URL(url); label = u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : ''); } catch { /* keep raw */ }
+  try { const u = new URL(url); label = decodeURIComponent(u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : '')); } catch { /* keep raw */ }
   if (label.length > 34) label = label.slice(0, 33) + '…';
   dd.replaceChildren(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'lb-card-link', title: url, text: label }));
 }
