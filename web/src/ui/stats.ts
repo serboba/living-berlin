@@ -52,10 +52,11 @@ class Counter {
 
 function parseStat(v: number | string): { value: number; suffix: string; decimals: number } | null {
   if (typeof v === 'number') return Number.isFinite(v) ? { value: v, suffix: '', decimals: Number.isInteger(v) ? 0 : 1 } : null;
-  const m = /^\s*([+-]?[\d,]*\.?\d+)\s*(%|\s?[a-zA-Z/°]{1,6})?\s*$/.exec(v);
+  const m = /^\s*([+-]?[\d,]*\.?\d+)(\s*)(%|[a-zA-Z/°µ³]{1,6})?\s*$/.exec(v);
   if (!m) return null;
   const num = m[1].replace(/,/g, '');
-  return { value: parseFloat(num), suffix: m[2] ?? '', decimals: num.includes('.') ? num.split('.')[1].length : 0 };
+  const suffix = m[3] ? (m[3] !== '%' && m[2] ? ' ' : '') + m[3] : '';
+  return { value: parseFloat(num), suffix, decimals: num.includes('.') ? num.split('.')[1].length : 0 };
 }
 
 interface Pick { key: string; c: LayerController; label: string; value: number | string; pin: boolean }

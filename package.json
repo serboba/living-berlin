@@ -39,6 +39,7 @@
     "@types/unzipper": "^0.10.11",
     "concurrently": "^10.1.0",
     "maplibre-gl": "^5.24.1",
+    "satellite.js": "^7.2.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
