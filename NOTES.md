@@ -234,3 +234,11 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 - Next roadmap items: trees, traffic glow, LoD2 buildings.
 - Ideas noted while building: show tunnels (U-Bahn is drawn at street level), use VBB line colours for U/S lines,
   draw route shapes on hover, persist the index on a volume to skip the boot rebuild.
+
+## Focus views, tutorial, layers sheet (Dec 2026)
+- Right rail: All / Bus / Tram / U-Bahn / S-Bahn / Bikes / Layers / More. Choosing a view dims the city (see-through buildings, faint roads) and enlarges the focused vehicles with a glow ring.
+- The forecast strip at the top is gone; the stats only count moving things.
+- Phone layers sheet: swipe down, backdrop tap or ✕ closes it.
+- First-visit tutorial in 6 steps with Next/Skip (localStorage `lb-tour-done`; `?tour` forces it).
+- Fixed: the counter animation showed "-32 Vehicles" when a rAF timestamp came before t0.
+- Observed: at ~23:00 Berlin time the VBB GTFS-RT feed returned 200 with 35 bytes (0 trips). The app falls back to timetable-only positions ("no live data"). This is an upstream issue, not our bug.

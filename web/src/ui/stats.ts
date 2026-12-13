@@ -34,7 +34,7 @@ class Counter {
     this.el.classList.toggle('is-down', this.to < this.from);
     cancelAnimationFrame(this.raf);
     const step = (t: number) => {
-      const k = Math.min(1, (t - this.t0) / 1100);
+      const k = Math.min(1, Math.max(0, (t - this.t0) / 1100)); // rAF timestamps can precede t0
       const e = 1 - Math.pow(1 - k, 4);
       this.shown = this.from + (this.to - this.from) * e;
       this.paint();

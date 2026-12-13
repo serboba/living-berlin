@@ -74,7 +74,7 @@ html.lb-root #map { position: absolute; inset: 0; }
 .lb-hud { --rail-w: 68px; --rail-gap: calc(var(--rail-w) + 32px); }
 .lb-zone--top { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .lb-zone--right { top: 16px; right: var(--rail-gap); width: 344px; bottom: 16px; z-index: 4; } /* left of the rail */
-.lb-zone--bottom { bottom: 18px; left: 352px; right: var(--rail-gap); display: flex; justify-content: center; }
+.lb-zone--bottom { bottom: 18px; left: 352px; right: 360px; display: flex; justify-content: center; } /* clear of the map attribution */
 .lb-zone--bottom > .lb-timeline { width: 100%; max-width: 620px; }
 .lb-zone--rail { top: 50%; right: 16px; transform: translateY(-50%); z-index: 5; }
 /* A focus view replaces the stat strip with its pill. */
@@ -137,7 +137,7 @@ html.lb-root #map { position: absolute; inset: 0; }
 .lb-dock-handle .lb-ic--chev { color: var(--lb-muted); transform: rotate(180deg); }
 .lb-dock.is-collapsed .lb-dock-handle .lb-ic--chev { transform: none; }
 .lb-dock-bar { display: flex; align-items: center; }
-.lb-dock-close { display: none; }
+.lb-dock-bar .lb-dock-close { display: none; }
 .lb-dock-inner { display: flex; flex-direction: column; min-height: 0; animation: lb-fade 0.25s ease; }
 .lb-dock.is-collapsed .lb-dock-inner { display: none; }
 .lb-dock-foot { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px 8px 8px; border-top: 1px solid var(--lb-line); }
@@ -504,6 +504,7 @@ kbd, .lb-hud kbd {
 .lb-tour-btn--ghost:hover { background: rgba(255, 255, 255, 0.1); color: var(--lb-text); }
 .lb-tour-btn--primary { background: var(--lb-accent); color: var(--lb-accent-ink); padding-right: 10px; }
 .lb-tour-btn--primary:only-child, .lb-tour-btn--primary:not(:has(svg)) { padding-right: 14px; }
+.lb-tour-btn--primary:focus-visible { outline-color: rgba(255, 255, 255, 0.8); }
 .lb-tour-next-ic { width: 16px; height: 16px; transform: rotate(-90deg); stroke-width: 2.2; }
 @keyframes lb-tour-pulse { 0%, 100% { box-shadow: 0 0 0 200vmax rgba(3, 6, 12, 0.62), 0 0 0 2px var(--lb-accent), 0 0 26px 4px color-mix(in srgb, var(--lb-accent) 45%, transparent); } 50% { box-shadow: 0 0 0 200vmax rgba(3, 6, 12, 0.62), 0 0 0 6px color-mix(in srgb, var(--lb-accent) 50%, transparent), 0 0 34px 8px color-mix(in srgb, var(--lb-accent) 35%, transparent); } }
 
@@ -568,7 +569,7 @@ kbd, .lb-hud kbd {
   .lb-stat { min-width: 0; padding: 8px 14px 9px; }
   .lb-stat-num { font-size: 25px; }
   .lb-zone--right { top: 104px; bottom: 104px; } /* clears the stats and the timeline */
-  .lb-zone--bottom { justify-content: flex-end; }
+  .lb-zone--bottom { right: var(--rail-gap); bottom: 40px; justify-content: flex-end; }
 }
 
 /* ---------- mobile ---------- */
@@ -614,7 +615,7 @@ kbd, .lb-hud kbd {
   .lb-dock-handle { flex: 1; min-height: 60px; padding: 20px 8px 12px 20px; position: relative; touch-action: none; cursor: grab; }
   .lb-dock-handle::before { content: ''; position: absolute; top: 7px; left: calc(50% + 24px); width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: rgba(255, 255, 255, 0.28); }
   .lb-dock-handle .lb-ic--chev { display: none; }
-  .lb-dock-close { display: grid; width: 40px; height: 40px; margin-top: 8px; border-radius: 50%; }
+  .lb-dock-bar .lb-dock-close { display: grid; width: 40px; height: 40px; margin-top: 8px; border-radius: 50%; }
   .lb-dock-rows { padding: 0 10px 10px; touch-action: pan-y; }
   .lb-scrim { position: fixed; inset: 0; z-index: 39; pointer-events: auto; background: rgba(3, 6, 12, 0.45); animation: lb-fade 0.25s ease; touch-action: none; -webkit-tap-highlight-color: transparent; }
   .lb-chips { padding: 2px 14px 10px; }
