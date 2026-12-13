@@ -30,8 +30,10 @@ export const FONT = "'Mona Sans Variable', ui-sans-serif, system-ui, -apple-syst
 
 /** Is the base map dark right now (dusk/night)? Cached for 5 s. */
 let darkCache = { at: 0, dark: true };
+// dev pages: ?t=<ISO time> previews the base map at another time; follow it so the layer palette matches
+const devT = typeof location !== 'undefined' && location.pathname.includes('/dev/') ? Date.parse(new URLSearchParams(location.search).get('t') ?? '') : NaN;
 export function isDark(nowMs = Date.now()): boolean {
-  if (nowMs - darkCache.at > 5000) darkCache = { at: nowMs, dark: themeFor(new Date(nowMs)).isDark };
+  if (nowMs - darkCache.at > 5000) darkCache = { at: nowMs, dark: themeFor(new Date(Number.isFinite(devT) ? devT : nowMs)).isDark };
   return darkCache.dark;
 }
 

@@ -32,7 +32,7 @@ const GOLD: RGB = [255, 200, 90];
 const GOLD_DAY: RGB = [196, 132, 18];
 const COPPER: RGB = [255, 150, 80];
 const COPPER_DAY: RGB = [190, 96, 40];
-const SPARKS = 16;
+const SPARKS = 22;
 
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
 const frac = (x: number) => x - Math.floor(x);
@@ -114,7 +114,7 @@ export default function createMarketsLayer(): LayerController {
         const dLon = (rad * Math.cos(ang)) / (111_320 * Math.cos((it.m.lat * Math.PI) / 180));
         const dLat = (rad * Math.sin(ang)) / 110_540;
         const tw = 0.55 + 0.45 * Math.sin(t * (3 + 4 * frac(s * 3.1)) + k);
-        sparks.push({ pos: [it.m.lon + dLon, it.m.lat + dLat, 6 + life * it.h * 0.9], a: Math.sin(Math.PI * life) * tw, r: 1 + 1.4 * frac(s * 5.9) });
+        sparks.push({ pos: [it.m.lon + dLon, it.m.lat + dLat, 4 + life * it.h * 0.8], a: Math.sin(Math.PI * life) * tw, r: 1.6 + 1.8 * frac(s * 5.9) });
       }
     }
   }
@@ -159,18 +159,20 @@ export default function createMarketsLayer(): LayerController {
       const breathe = 0.5 + 0.5 * Math.sin(t * 1.6);
       const layers: Layer[] = [];
 
-      // ground glow (breathing, layer-level animation only)
-      layers.push(new ScatterplotLayer<Item>({
-        id: 'markets-glow', data: shown,
-        getPosition: (it) => [it.m.lon, it.m.lat],
-        getRadius: (it) => (it.m.kind === 'xmas' ? (it.open ? 70 : 34) : it.open ? 36 : 14),
-        radiusUnits: 'meters', radiusMinPixels: 3, radiusMaxPixels: 60,
-        radiusScale: 0.9 + 0.2 * breathe,
-        getFillColor: (it) => [...colorOf(it), it.open ? (dark ? 70 : 60) : dark ? 26 : 30] as RGBA,
-        opacity: 0.75 + 0.25 * breathe,
-        parameters: blend,
-        updateTriggers: { getFillColor: [version, dark], getRadius: version },
-      }));
+      // ground glow: three concentric additive discs fake a soft radial falloff; breathing via uniforms only
+      [[1, 0.35], [0.62, 0.55], [0.3, 0.9]].forEach(([k, a], ring) => {
+        layers.push(new ScatterplotLayer<Item>({
+          id: `markets-glow-${ring}`, data: shown,
+          getPosition: (it) => [it.m.lon, it.m.lat],
+          getRadius: (it) => (it.m.kind === 'xmas' ? (it.open ? 80 : 36) : it.open ? 40 : 16),
+          radiusUnits: 'meters', radiusMinPixels: 3 * k, radiusMaxPixels: 80 * k,
+          radiusScale: k * (0.92 + 0.16 * breathe),
+          getFillColor: (it) => [...colorOf(it), it.open ? (dark ? 60 : 50) : dark ? 22 : 26] as RGBA,
+          opacity: a * (0.8 + 0.2 * breathe),
+          parameters: blend,
+          updateTriggers: { getFillColor: [version, dark], getRadius: version },
+        }));
+      });
       // light beams: bright at the ground, fading to nothing at the top (straight "arcs" with a colour gradient)
       layers.push(new ArcLayer<Item>({
         id: 'markets-beams', data: beams,
@@ -268,7 +270,7 @@ export default function createMarketsLayer(): LayerController {
         title: m.name,
         get subtitle() {
           const now = Date.now();
-          return `${m.kind === 'xmas' ? 'Christmas market' : 'Market'} · ${statusText(state(it, now), now)}`;
+          return `${m.kind === 'xmas' ? 'Christmas market' : 'Weekly market'} · ${statusText(state(it, now), now)}`;
         },
         color: hex(m.kind === 'xmas' ? GOLD : COPPER),
         get fields() {

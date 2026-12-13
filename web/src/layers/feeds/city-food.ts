@@ -69,7 +69,7 @@ export default function createFoodLayer(): LayerController {
   }
   function heatColor(dark: boolean): any {
     return dark
-      ? ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(255,140,40,0)', 0.06, 'rgba(255,120,40,0.10)', 0.25, 'rgba(255,140,50,0.28)', 0.5, 'rgba(255,170,70,0.42)', 0.75, 'rgba(255,205,120,0.55)', 1, 'rgba(255,236,190,0.66)']
+      ? ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(255,120,30,0)', 0.06, 'rgba(255,110,30,0.08)', 0.25, 'rgba(255,130,40,0.22)', 0.5, 'rgba(255,155,60,0.34)', 0.75, 'rgba(255,185,95,0.44)', 1, 'rgba(255,215,150,0.54)']
       : ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(230,110,20,0)', 0.08, 'rgba(230,110,20,0.07)', 0.3, 'rgba(232,120,30,0.18)', 0.6, 'rgba(236,130,40,0.28)', 1, 'rgba(240,150,60,0.38)'];
   }
   function styleHeat() {
@@ -83,7 +83,7 @@ export default function createFoodLayer(): LayerController {
           id: HEAT, type: 'heatmap', source: HEAT, maxzoom: 16,
           paint: {
             'heatmap-weight': 1,
-            'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 12, 0.9, 14, 1.4],
+            'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 12, 0.75, 14, 1.2],
             'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 9, 5, 11, 10, 13, 22, 15, 48],
             'heatmap-color': heatColor(heatDark ?? isDark()),
             'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.95, 13.5, 0.7, 15.5, 0],
@@ -247,7 +247,7 @@ export default function createFoodLayer(): LayerController {
           id: 'food-open-halo', data: openList,
           getPosition: (p) => [p[0], p[1]],
           getRadius: 11, radiusUnits: 'meters', radiusMinPixels: 3, radiusMaxPixels: 22,
-          getFillColor: (p) => [...catOf(p).color, dark ? 46 : 34] as RGBA,
+          getFillColor: (p) => [...catOf(p).color, dark ? 36 : 30] as RGBA,
           opacity: street,
           parameters: blend,
           updateTriggers: { getFillColor: [version, dark] },

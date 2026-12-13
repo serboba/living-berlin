@@ -27,6 +27,7 @@ const KINDS: Record<Kind, { label: string; night: RGB; day: RGB }> = {
   building: { label: 'Buildings & sights', night: [196, 224, 255], day: [50, 80, 140] },
 };
 
+const prettyUrl = (u: string) => { try { return decodeURI(u); } catch { return u; } };
 const labelSize = (it: Item) => (it.rank < 12 ? 14 : it.rank < 40 ? 12.5 : 11.5);
 
 export default function createLandmarksLayer(): LayerController {
@@ -172,7 +173,7 @@ export default function createLandmarksLayer(): LayerController {
       const fields: [string, string][] = [];
       if (l.extract) fields.push(['About', l.extract]);
       fields.push(['Prominence', `#${it.rank + 1} in Berlin · ${l.sitelinks} Wikipedia language editions`]);
-      if (l.wiki) fields.push(['Wikipedia', l.wiki]);
+      if (l.wiki) fields.push(['Wikipedia', prettyUrl(l.wiki)]);
       fields.push(['Wikidata', `https://www.wikidata.org/wiki/${l.id}`]);
       fields.push(['Source', l.extract ? 'Text: Wikipedia (CC BY-SA 4.0); data: Wikidata (CC0)' : 'Wikidata (CC0)']);
       return {

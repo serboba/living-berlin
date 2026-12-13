@@ -27,3 +27,16 @@ setInterval(() => {
   const s = sel ? `\n— ${sel.title}\n${sel.subtitle ?? ''}\n${sel.fields.map(([k, v]) => `${k}: ${v}`).join('\n')}` : '';
   info.textContent = `${lines.join('\n')}\nzoom ${map.getZoom().toFixed(2)}${s}`;
 }, 500);
+
+/** Dev/test helper: select the first pickable object of a layer in the current view. */
+(window as any).__selectFirst = (layerId: string, nth = 0) => {
+  const canvas = map.getCanvas();
+  const picks = overlay.pickObjects({ x: 0, y: 0, width: canvas.clientWidth, height: canvas.clientHeight, layerIds: [layerId] });
+  const pick = picks[Math.min(nth, picks.length - 1)];
+  if (!pick) return null;
+  for (const c of ctrls) {
+    const s = c.select?.(pick) ?? null;
+    if (s) { c.setSelected?.(s.key); sel = s; return { title: s.title, subtitle: s.subtitle, color: s.color, fields: s.fields, pos: s.position() }; }
+  }
+  return null;
+};
