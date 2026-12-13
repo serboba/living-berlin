@@ -432,14 +432,14 @@ kbd, .lb-hud kbd {
 .lb-card-gone { margin: 10px 18px 0 !important; font-size: 12px; color: var(--lb-stale); }
 .lb-card-foot { display: flex; gap: 8px; padding: 12px 18px 0; }
 /* When the card scrolls (long trip lists), Follow stays reachable at the bottom. */
-.lb-card-foot { position: sticky; bottom: 0; z-index: 1; padding-top: 14px; background: linear-gradient(180deg, transparent, var(--lb-glass) 40%); }
+.lb-card-foot { position: sticky; bottom: 0; z-index: 1; padding-top: 14px; background: linear-gradient(180deg, transparent, #0b101c 45%); }
 .lb-btn {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border-radius: 10px; cursor: pointer;
   font-weight: 620; font-size: 13px; border: 1px solid transparent; transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 .lb-btn--primary { background: #eef2f8; color: #0b111c; }
 .lb-btn--primary:hover { background: #fff; }
-.lb-btn--primary.is-on { background: color-mix(in srgb, var(--accent-sel) 16%, transparent); color: var(--lb-text); border-color: var(--accent-sel); box-shadow: 0 0 18px -4px var(--accent-sel); }
+.lb-btn--primary.is-on { background: color-mix(in srgb, var(--accent-sel) 22%, #0b101c); /* opaque: it sits over scrolling rows */ color: var(--lb-text); border-color: var(--accent-sel); box-shadow: 0 0 18px -4px var(--accent-sel); }
 .lb-btn--primary.is-on .lb-ic { color: var(--accent-sel); animation: lb-blink 1.6s ease-in-out infinite; }
 .lb-btn:disabled { opacity: 0.4; cursor: default; }
 
@@ -627,7 +627,12 @@ kbd, .lb-hud kbd {
 
   /* card → bottom sheet over the rail */
   .lb-zone--right { top: auto; bottom: 0; left: 0; right: 0; width: auto; z-index: 30; }
-  .lb-card { border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(40px); padding-bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 56vh; max-height: 56dvh; overflow: auto; } /* leaves the tapped vehicle visible above it */
+  .lb-card { border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(40px); padding-bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 38vh; max-height: 38dvh; overflow: auto; overscroll-behavior: contain; } /* compact sheet: the tapped vehicle stays visible above it; details scroll inside */
+  .lb-card-head { padding-top: 12px; }
+  .lb-card-title { font-size: 19px; }
+  .lb-card-fields { margin-top: 4px; }
+  .lb-card-fields dt, .lb-card-fields dd { padding: 5px 0; font-size: 12px; }
+  .lb-card-foot { padding-top: 8px; }
   .lb-card.is-in { transform: none; }
 
   /* the radar timeline (only while it rains) sits left of the rail */

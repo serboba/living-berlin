@@ -131,13 +131,17 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
         const c = map.getCenter();
         const k = reducedMotion() ? 1 : 1 - Math.exp(-dt * 3.2);
         const [ox, oy] = opts.focusOffset?.() ?? [0, 0];
+        // Where the centre must be for the target to sit at centre + offset (the offset keeps it out from under the
+        // card). Measured on the ground around the screen centre and eased in lon/lat: steering by screen pixels blew
+        // up near the horizon (one pixel = hundreds of metres at high pitch) and sent the camera off without end.
+        let goal: [number, number] = target;
         if (ox || oy) {
-          // Ease the target's screen position towards centre + offset (keeps it out from under the card).
-          const v = map.project(target);
           const cs = map.project(c);
-          const dx = v.x - (cs.x + ox), dy = v.y - (cs.y + oy);
-          if (Math.abs(dx) + Math.abs(dy) > 0.5) { const n = map.unproject([cs.x + dx * k, cs.y + dy * k]); cam.center = [n.lng, n.lat]; }
-        } else if (Math.abs(target[0] - c.lng) + Math.abs(target[1] - c.lat) > 1e-7) cam.center = [c.lng + (target[0] - c.lng) * k, c.lat + (target[1] - c.lat) * k];
+          const a = map.unproject([cs.x - ox, cs.y - oy]);
+          const dLng = a.lng - c.lng, dLat = a.lat - c.lat;
+          if (Number.isFinite(dLng) && Number.isFinite(dLat) && Math.abs(dLng) < 0.2 && Math.abs(dLat) < 0.1) goal = [target[0] + dLng, target[1] + dLat];
+        }
+        if (Math.abs(goal[0] - c.lng) + Math.abs(goal[1] - c.lat) > 1e-7) cam.center = [c.lng + (goal[0] - c.lng) * k, c.lat + (goal[1] - c.lat) * k];
         const z = map.getZoom();
         if (!Number.isNaN(followZoom) && Math.abs(followZoom - z) > 0.01) cam.zoom = z + (followZoom - z) * k;
       }
