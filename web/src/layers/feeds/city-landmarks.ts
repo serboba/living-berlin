@@ -5,7 +5,7 @@ import { ArcLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
-import { ADDITIVE, FONT, NO_DEPTH, hex, isDark, poller, BEAM_EPS, smooth, type Api, type RGB, type RGBA } from './_city.ts';
+import { ADDITIVE, FONT, NO_DEPTH, ON_TOP, registerLabels, requestLabels, hex, isDark, poller, BEAM_EPS, smooth, type Api, type RGB, type RGBA } from './_city.ts';
 
 type Kind = 'museum' | 'church' | 'memorial' | 'park' | 'square' | 'venue' | 'bridge' | 'building';
 interface Landmark {
@@ -27,6 +27,8 @@ const KINDS: Record<Kind, { label: string; night: RGB; day: RGB }> = {
   building: { label: 'Buildings & sights', night: [196, 224, 255], day: [50, 80, 140] },
 };
 
+const labelSize = (it: Item) => (it.rank < 12 ? 14 : it.rank < 40 ? 12.5 : 11.5);
+
 export default function createLandmarksLayer(): LayerController {
   let map: maplibregl.Map | null = null;
   let api: Api<LandmarksData> | null = null;
@@ -34,7 +36,6 @@ export default function createLandmarksLayer(): LayerController {
   let byKey = new Map<string, Item>();
   let version = 0;
   let selected: string | null = null;
-  let labelCount = -1;
   let labelItems: Item[] = [];
   let meta: LayerMeta = { updated: null, stale: true, summary: 'Loading landmarks…' };
 
@@ -50,7 +51,7 @@ export default function createLandmarksLayer(): LayerController {
         tw: (rank * 0.6180339) % 1,
       }));
       byKey = new Map(items.map((x) => [x.l.id, x]));
-      labelCount = -1;
+      requestLabels();
       version++;
     }
     const counts = new Map<Kind, number>();
@@ -74,8 +75,18 @@ export default function createLandmarksLayer(): LayerController {
     start(m) {
       map = m;
       poller<LandmarksData>('/api/feeds/wikidata-landmarks', POLL_MS, onData);
+      registerLabels(m, {
+        id: 'landmarks', order: 0,
+        candidates: () => {
+          if (!ctrl.visible || !map) return [];
+          const z = map.getZoom();
+          const n = z < 12.2 ? 0 : z < 13 ? 12 : z < 14 ? 40 : items.length;
+          return items.slice(0, n).map((it) => ({ key: it.l.id, lon: it.l.lon, lat: it.l.lat, z: it.h, text: it.l.name, size: labelSize(it) }));
+        },
+        onResult: (keys) => { labelItems = items.filter((it) => keys.has(it.l.id)); },
+      });
     },
-    setVisible(v) { ctrl.visible = v; },
+    setVisible(v) { ctrl.visible = v; requestLabels(); },
     meta: () => meta,
     deckLayers(nowMs) {
       if (!items.length || !ctrl.visible || !map) return [];
@@ -86,8 +97,6 @@ export default function createLandmarksLayer(): LayerController {
       // how many are shown / labelled grows with zoom (most prominent first)
       const shown = z < 11 ? 40 : z < 12 ? 80 : items.length;
       const data = shown >= items.length ? items : items.slice(0, shown);
-      const nLabels = z < 12.2 ? 0 : z < 13 ? 10 : z < 14 ? 30 : z < 15 ? 70 : items.length;
-      if (nLabels !== labelCount) { labelCount = nLabels; labelItems = items.slice(0, nLabels); }
       const shimmer = 0.9 + 0.1 * Math.sin(nowMs / 1400);
       const layers: Layer[] = [
         new ArcLayer<Item>({
@@ -141,7 +150,7 @@ export default function createLandmarksLayer(): LayerController {
           id: 'landmarks-labels', data: labelItems,
           getPosition: (it) => [it.l.lon, it.l.lat, it.h],
           getText: (it) => it.l.name,
-          getSize: (it) => (it.rank < 12 ? 14 : it.rank < 40 ? 12.5 : 11.5), sizeUnits: 'pixels',
+          getSize: labelSize, sizeUnits: 'pixels',
           getPixelOffset: [0, -9],
           getColor: (it) => (dark ? [...col(it).map((v) => v + (255 - v) * 0.4) as RGB, 240] : [...col(it).map((v) => v * 0.75) as RGB, 255]) as RGBA,
           fontFamily: FONT, fontWeight: 600, characterSet: 'auto',
@@ -149,7 +158,7 @@ export default function createLandmarksLayer(): LayerController {
           fontSettings: { sdf: true, buffer: 4 },
           getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',
           opacity: smooth((z - 12.2) / 0.6),
-          parameters: NO_DEPTH,
+          parameters: ON_TOP,
           updateTriggers: { getColor: [version, dark], getSize: version },
         }));
       }

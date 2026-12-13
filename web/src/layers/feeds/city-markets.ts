@@ -7,7 +7,7 @@ import { ArcLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
-import { ADDITIVE, FONT, NO_DEPTH, berlinDay, fmtDate, hex, isDark, poller, BEAM_EPS, smooth, stateAt, statusText, todayText, type Api, type Hours, type OpenState, type RGB, type RGBA } from './_city.ts';
+import { ADDITIVE, FONT, NO_DEPTH, ON_TOP, registerLabels, requestLabels, berlinDay, fmtDate, hex, isDark, poller, BEAM_EPS, smooth, stateAt, statusText, todayText, type Api, type Hours, type OpenState, type RGB, type RGBA } from './_city.ts';
 
 interface Market {
   id: string;
@@ -44,6 +44,7 @@ export default function createMarketsLayer(): LayerController {
   let items: Item[] = [];
   let openXmas: Item[] = [];
   let xmasItems: Item[] = [];
+  let labelItems: Item[] = [];
   let byKey = new Map<string, Item>();
   let evalMinute = -1;
   let version = 0;
@@ -73,6 +74,7 @@ export default function createMarketsLayer(): LayerController {
     openXmas = xmasItems.filter((x) => x.open);
     byKey = new Map(out.map((x) => [x.m.id, x]));
     version++;
+    requestLabels();
     const xm = out.filter((x) => x.m.kind === 'xmas');
     const wk = out.filter((x) => x.m.kind === 'weekly');
     const xo = xm.filter((x) => x.open).length;
@@ -126,9 +128,21 @@ export default function createMarketsLayer(): LayerController {
     start(m) {
       map = m;
       poller<MarketsData>('/api/feeds/city-markets', POLL_MS, onData);
+      registerLabels(m, {
+        id: 'markets', order: 1,
+        candidates: () => {
+          if (!ctrl.visible || !map) return [];
+          const z = map.getZoom();
+          if (z < 13.2) return [];
+          const c = items.filter((it) => it.m.kind === 'xmas' || (z > 14.8 && it.open));
+          c.sort((a, b) => (b.m.kind === 'xmas' ? 2 : 0) + (b.open ? 1 : 0) - ((a.m.kind === 'xmas' ? 2 : 0) + (a.open ? 1 : 0)));
+          return c.map((it) => ({ key: it.m.id, lon: it.m.lon, lat: it.m.lat, z: it.h, text: it.m.name, size: it.m.kind === 'xmas' ? 12.5 : 11 }));
+        },
+        onResult: (keys) => { labelItems = items.filter((it) => keys.has(it.m.id)); },
+      });
       setInterval(() => evaluate(Date.now()), 20_000);
     },
-    setVisible(v) { ctrl.visible = v; },
+    setVisible(v) { ctrl.visible = v; requestLabels(); },
     meta: () => meta,
     deckLayers(nowMs) {
       if (!data || !ctrl.visible || !map) return [];
@@ -223,10 +237,9 @@ export default function createMarketsLayer(): LayerController {
       }
       // names: Christmas markets from neighbourhood scale, weekly markets close in
       const labelA = smooth((z - 13.2) / 0.8);
-      if (labelA > 0.01) {
-        const labels = items.filter((it) => it.m.kind === 'xmas' || (z > 14.8 && it.open));
+      if (labelA > 0.01 && labelItems.length) {
         layers.push(new TextLayer<Item>({
-          id: 'markets-labels', data: labels,
+          id: 'markets-labels', data: labelItems,
           getPosition: (it) => [it.m.lon, it.m.lat, it.h],
           getText: (it) => it.m.name,
           getSize: (it) => (it.m.kind === 'xmas' ? 12.5 : 11), sizeUnits: 'pixels',
@@ -237,7 +250,7 @@ export default function createMarketsLayer(): LayerController {
           fontSettings: { sdf: true, buffer: 4 },
           getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',
           opacity: labelA,
-          parameters: NO_DEPTH,
+          parameters: ON_TOP,
           updateTriggers: { getColor: [version, dark], getPosition: version },
         }));
       }

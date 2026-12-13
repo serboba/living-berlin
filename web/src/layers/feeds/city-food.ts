@@ -8,13 +8,15 @@ import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
-import { ADDITIVE, FONT, NO_DEPTH, fmtInt, hex, isDark, poller, smooth, stateAt, statusText, todayText, type Api, type Hours, type OpenState, type RGB, type RGBA } from './_city.ts';
+import { overlayBeforeId } from '../../map/style.ts';
+import { ADDITIVE_ON_TOP as ADDITIVE, ON_TOP as NO_DEPTH, FONT, registerLabels, requestLabels, fmtInt, hex, isDark, poller, smooth, stateAt, statusText, todayText, type Api, type Hours, type OpenState, type RGB, type RGBA } from './_city.ts';
 
 /** [lon, lat, category index, name, opening-hours index (-1 = none), cuisine, OSM id] */
 type Place = [number, number, number, string, number, string, string];
 interface FoodData { osmBase: string | null; fetchedAt: number; source: string; categories: string[]; places: Place[]; oh: string[]; hours: Hours }
 
 const POLL_MS = 10 * 60_000;
+const HEAT = 'food-heat';
 const SOON_MS = 30 * 60_000;
 
 const CATS: Record<string, { label: string; plural: string; color: RGB }> = {
@@ -47,6 +49,7 @@ export default function createFoodLayer(): LayerController {
   let restList: Place[] = []; // closed, unknown and no-hours places
   let soonList: Place[] = [];
   let labelList: Place[] = [];
+  let labelCands: Place[] = [];
   let byKey = new Map<string, Place>();
   let evalMinute = -1;
   let version = 0;
@@ -55,6 +58,41 @@ export default function createFoodLayer(): LayerController {
   let meta: LayerMeta = { updated: null, stale: true, summary: 'Loading places…' };
 
   const key = (p: Place) => p[6];
+  let heatDark: boolean | null = null;
+
+  // City-scale glow of open places: a MapLibre heatmap (smooth density), drawn under the 3D buildings.
+  function heatData(): GeoJSON.FeatureCollection {
+    return { type: 'FeatureCollection', features: openList.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p[0], p[1]] } })) };
+  }
+  function setHeat(m: maplibregl.Map) {
+    (m.getSource(HEAT) as maplibregl.GeoJSONSource | undefined)?.setData(heatData());
+  }
+  function heatColor(dark: boolean): any {
+    return dark
+      ? ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(255,140,40,0)', 0.06, 'rgba(255,120,40,0.10)', 0.25, 'rgba(255,140,50,0.28)', 0.5, 'rgba(255,170,70,0.42)', 0.75, 'rgba(255,205,120,0.55)', 1, 'rgba(255,236,190,0.66)']
+      : ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(230,110,20,0)', 0.08, 'rgba(230,110,20,0.07)', 0.3, 'rgba(232,120,30,0.18)', 0.6, 'rgba(236,130,40,0.28)', 1, 'rgba(240,150,60,0.38)'];
+  }
+  function styleHeat() {
+    if (map?.getLayer(HEAT)) map.setPaintProperty(HEAT, 'heatmap-color', heatColor(heatDark ?? true));
+  }
+  function ensureHeat(m: maplibregl.Map) {
+    try {
+      if (!m.getSource(HEAT)) m.addSource(HEAT, { type: 'geojson', data: heatData() });
+      if (!m.getLayer(HEAT)) {
+        m.addLayer({
+          id: HEAT, type: 'heatmap', source: HEAT, maxzoom: 16,
+          paint: {
+            'heatmap-weight': 1,
+            'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 12, 0.9, 14, 1.4],
+            'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 9, 5, 11, 10, 13, 22, 15, 48],
+            'heatmap-color': heatColor(heatDark ?? isDark()),
+            'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.95, 13.5, 0.7, 15.5, 0],
+          },
+          layout: { visibility: ctrl.visible ? 'visible' : 'none' },
+        }, overlayBeforeId(m));
+      }
+    } catch (e) { console.warn('food heatmap: style not ready', e); }
+  }
   const catOf = (p: Place) => cat[p[2]] ?? FALLBACK;
   const placeState = (p: Place, now: number): OpenState => (data ? stateAt(p[4] >= 0 ? data.hours.iv[p[4]] : null, data.hours, now, p[4] >= 0) : { status: 'none', next: null, approx: false });
 
@@ -99,6 +137,7 @@ export default function createFoodLayer(): LayerController {
     counts = { open: open.length, soon: soon.length, closed, known, perCat };
     version++;
     refreshLabels();
+    if (map) setHeat(map);
     updateMeta();
   }
 
@@ -118,18 +157,18 @@ export default function createFoodLayer(): LayerController {
     };
   }
 
-  /** Named open places inside the viewport, for street-level labels (refreshed on moveend and every minute). */
+  /** Named open places inside the viewport are label candidates at street level (decluttered with the other layers). */
   function refreshLabels() {
-    if (!map || map.getZoom() < 15.6) { if (labelList.length) { labelList = []; version++; } return; }
+    if (!map || map.getZoom() < 15.6) { labelCands = []; if (labelList.length) labelList = []; return; }
     const b = map.getBounds();
     const out: Place[] = [];
     for (const p of openList) {
       if (!p[3] || !b.contains([p[0], p[1]])) continue;
       out.push(p);
-      if (out.length >= 220) break;
+      if (out.length >= 400) break;
     }
-    labelList = out;
-    version++;
+    labelCands = out;
+    requestLabels();
   }
 
   const ctrl: LayerController = {
@@ -140,11 +179,22 @@ export default function createFoodLayer(): LayerController {
     visible: true,
     start(m) {
       map = m;
+      ensureHeat(m);
       poller<FoodData>('/api/feeds/osm-food', POLL_MS, onData);
       setInterval(() => evaluate(Date.now()), 15_000);
       m.on('moveend', refreshLabels);
+      registerLabels(m, {
+        id: 'food', order: 2,
+        candidates: () => (ctrl.visible ? labelCands.map((p) => ({ key: key(p), lon: p[0], lat: p[1], z: 0, text: p[3], size: 11.5 })) : []),
+        onResult: (keys) => { labelList = labelCands.filter((p) => keys.has(key(p))); },
+      });
     },
-    setVisible(v) { ctrl.visible = v; },
+    setVisible(v) {
+      ctrl.visible = v;
+      requestLabels();
+      if (map?.getLayer(HEAT)) map.setLayoutProperty(HEAT, 'visibility', v ? 'visible' : 'none');
+    },
+    onStyleLoad(m) { map = m; ensureHeat(m); },
     meta: () => meta,
     deckLayers(nowMs) {
       if (!data || !ctrl.visible || !map) return [];
@@ -156,19 +206,8 @@ export default function createFoodLayer(): LayerController {
       const street = smooth((z - 13.8) / 1.2);
       const layers: Layer[] = [];
 
-      // 1. warm haze of open places (city scale), fading as points take over
-      const hazeA = 1 - 0.75 * near;
-      if (hazeA > 0.02) {
-        layers.push(new ScatterplotLayer<Place>({
-          id: 'food-haze', data: openList,
-          getPosition: (p) => [p[0], p[1]],
-          getRadius: 70, radiusUnits: 'meters', radiusMinPixels: 1.6, radiusMaxPixels: 26,
-          getFillColor: (p) => [...catOf(p).color, dark ? 24 : 14] as RGBA,
-          opacity: hazeA,
-          parameters: blend,
-          updateTriggers: { getFillColor: [version, dark] },
-        }));
-      }
+      // 1. (city scale) the MapLibre heatmap 'food-heat' under the buildings; keep its palette in step with day/night
+      if (dark !== heatDark) { heatDark = dark; styleHeat(); }
       // 2. closed embers / unknown hours (neighbourhood scale and closer)
       if (street > 0.01) {
         layers.push(new ScatterplotLayer<Place>({

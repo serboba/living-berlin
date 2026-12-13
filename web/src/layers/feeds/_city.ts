@@ -1,6 +1,7 @@
 // Helpers shared by the City layers (city-food, city-markets, city-landmarks). Not loaded as a layer (leading "_").
 // Opening hours arrive from the server as open intervals (minute offsets from Berlin midnight, `base`), so "open now"
 // is a cheap lookup here: no opening_hours parser in the browser.
+import { WebMercatorViewport } from '@deck.gl/core';
 import { themeFor } from '../../map/style.ts';
 
 export type RGB = [number, number, number];
@@ -16,6 +17,9 @@ export const hex = (c: number[]) => '#' + c.slice(0, 3).map((v) => Math.round(v)
 export const fmtInt = (n: number) => n.toLocaleString('en');
 
 export const NO_DEPTH = { depthWriteEnabled: false } as const;
+/** Same, but drawn over 3D buildings (shops sit inside building footprints; labels should never be cut). */
+export const ON_TOP = { depthWriteEnabled: false, depthCompare: 'always' } as const;
+export const ADDITIVE_ON_TOP = { depthWriteEnabled: false, depthCompare: 'always', blend: true, blendColorSrcFactor: 'src-alpha', blendColorDstFactor: 'one', blendAlphaSrcFactor: 'one', blendAlphaDstFactor: 'one' } as const;
 export const ADDITIVE = { depthWriteEnabled: false, blend: true, blendColorSrcFactor: 'src-alpha', blendColorDstFactor: 'one', blendAlphaSrcFactor: 'one', blendAlphaDstFactor: 'one' } as const;
 /**
  * Vertical beams are drawn as straight ArcLayer arcs (for the colour gradient). The arc shader normalises the ground
@@ -133,4 +137,58 @@ export function poller<T>(url: string, everyMs: number, onData: (api: Api<T>) =>
   };
   void tick();
   return setInterval(tick, everyMs);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Shared label decluttering for the City layers: one greedy screen-space pass over all registered label sources
+// (landmarks first, then markets, then food), run after the camera settles. Layers render only the keys returned.
+
+export interface LabelCandidate { key: string; lon: number; lat: number; z: number; text: string; size: number }
+interface LabelSource { id: string; order: number; candidates(): LabelCandidate[]; onResult(keys: Set<string>): void }
+
+const sources = new Map<string, LabelSource>();
+const hooked = new WeakSet<object>();
+let labelMap: import('maplibre-gl').Map | null = null;
+let labelTimer = 0;
+
+export function registerLabels(map: import('maplibre-gl').Map, src: LabelSource) {
+  sources.set(src.id, src);
+  labelMap = map;
+  if (!hooked.has(map)) {
+    hooked.add(map);
+    map.on('moveend', () => requestLabels());
+    map.on('resize', () => requestLabels());
+  }
+  requestLabels();
+}
+
+/** Schedule a declutter pass (debounced). Call when a layer's candidates change. */
+export function requestLabels() {
+  clearTimeout(labelTimer);
+  labelTimer = window.setTimeout(runLabels, 60);
+}
+
+function runLabels() {
+  const map = labelMap;
+  if (!map) return;
+  const canvas = map.getCanvas();
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const c = map.getCenter();
+  const vp = new WebMercatorViewport({ width: w, height: h, longitude: c.lng, latitude: c.lat, zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() });
+  const boxes: [number, number, number, number][] = [];
+  for (const src of [...sources.values()].sort((a, b) => a.order - b.order)) {
+    const keep = new Set<string>();
+    for (const l of src.candidates()) {
+      const p = vp.project([l.lon, l.lat, l.z]);
+      const x = p[0], y = p[1];
+      if (!(x > -50 && x < w + 50 && y > 0 && y < h + 30)) continue;
+      const hw = (l.text.length * l.size * 0.56) / 2 + 6;
+      const top = y - 10 - l.size * 1.25 - 3, bottom = y - 6;
+      const box: [number, number, number, number] = [x - hw, top, x + hw, bottom];
+      if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      boxes.push(box);
+      keep.add(l.key);
+    }
+    src.onResult(keep);
+  }
 }

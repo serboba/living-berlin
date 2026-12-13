@@ -8,7 +8,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
 import type { WarnArea, Warning, WarningsData } from '../../../../server/src/feeds/warnings.ts';
-import { fmtDateTime, groundGlow, hexRgb, isDark, pollFeed, smooth, type RGB , CHARSET } from './_glow.ts';
+import { fmtDateTime, groundGlow, hexRgb, isDark, pollFeed, smooth, type RGB, CHARSET } from './_glow.ts';
 
 const ID = 'warnings';
 const POLL_MS = 3 * 60_000;

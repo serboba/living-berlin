@@ -12,7 +12,7 @@ import type { SatRec } from 'satellite.js';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
 import type { SpaceData } from '../../../../server/src/feeds/space.ts';
 import { sunPosition } from '../../map/sun.ts';
-import { blendFor, fmtDateTime, fmtDuration, groundGlow, isDark, pollFeed , CHARSET } from './_glow.ts';
+import { blendFor, fmtDateTime, fmtDuration, groundGlow, isDark, pollFeed, CHARSET } from './_glow.ts';
 import { compass, epochOf, look, nextPass, satrecOf, type Look, type Pass } from './_orbits.ts';
 
 const ID = 'space';

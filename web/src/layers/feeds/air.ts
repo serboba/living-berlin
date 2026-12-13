@@ -46,7 +46,7 @@ function hemisphere() {
   for (let r = 0; r < RINGS; r++) {
     for (let s = 0; s < SEG; s++) {
       const a = r * (SEG + 1) + s, b = a + SEG + 1;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
+      idx.push(a, a + 1, b, b, a + 1, b + 1); // counter-clockwise seen from outside
     }
   }
   return {

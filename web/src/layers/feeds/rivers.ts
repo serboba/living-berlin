@@ -10,7 +10,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
 import type { Gauge, RiversData } from '../../../../server/src/feeds/rivers.ts';
-import { clamp01, fmtAgo, fmtTime, groundGlow, hexRgb, isDark, mixRgb, pollFeed, rgbHex, type RGB, blendFor , CHARSET } from './_glow.ts';
+import { clamp01, fmtAgo, fmtTime, groundGlow, hexRgb, isDark, mixRgb, pollFeed, rgbHex, type RGB, blendFor, CHARSET } from './_glow.ts';
 
 const ID = 'rivers';
 const POLL_MS = 5 * 60_000; // server refreshes every 15 min; 5 min keeps the client within a few minutes of it
