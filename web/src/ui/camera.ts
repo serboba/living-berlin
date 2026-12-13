@@ -18,7 +18,8 @@ export const PRESETS: CameraPreset[] = [
 const TOUR_DEG_PER_S = 2.4;
 const TOUR_RESUME_MS = 5000;
 
-export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: boolean) => void }) {
+/** focusOffset: where the followed object should sit, in px from the canvas centre (e.g. above a bottom sheet). */
+export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: boolean) => void; focusOffset?: () => [number, number] }) {
   // ---------- views popover ----------
   const viewName = h('span', { class: 'lb-views-name', text: 'Views' });
   const viewsBtn = h('button', { class: 'lb-cbtn lb-cbtn--views', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'lb-views', title: 'Camera views (1–8)' },
@@ -143,7 +144,14 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
       else {
         const c = map.getCenter();
         const k = reducedMotion() ? 1 : 1 - Math.exp(-dt * 3.2);
-        if (Math.abs(target[0] - c.lng) + Math.abs(target[1] - c.lat) > 1e-7) cam.center = [c.lng + (target[0] - c.lng) * k, c.lat + (target[1] - c.lat) * k];
+        const [ox, oy] = opts.focusOffset?.() ?? [0, 0];
+        if (ox || oy) {
+          // Ease the target's screen position towards centre + offset (keeps it out from under the card).
+          const v = map.project(target);
+          const cs = map.project(c);
+          const dx = v.x - (cs.x + ox), dy = v.y - (cs.y + oy);
+          if (Math.abs(dx) + Math.abs(dy) > 0.5) { const n = map.unproject([cs.x + dx * k, cs.y + dy * k]); cam.center = [n.lng, n.lat]; }
+        } else if (Math.abs(target[0] - c.lng) + Math.abs(target[1] - c.lat) > 1e-7) cam.center = [c.lng + (target[0] - c.lng) * k, c.lat + (target[1] - c.lat) * k];
         const z = map.getZoom();
         if (!Number.isNaN(followZoom) && Math.abs(followZoom - z) > 0.01) cam.zoom = z + (followZoom - z) * k;
       }

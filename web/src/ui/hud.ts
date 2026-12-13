@@ -37,6 +37,19 @@ export function mountHud(opts: MountHudOptions): Hud {
     },
   });
   const camera = createCamera(map, {
+    // When the card covers the middle of the screen (phone bottom sheet / narrow side panel),
+    // follow the object in the middle of the map area that is still visible.
+    focusOffset: () => {
+      if (!card.selection || card.el.hidden) return [0, 0];
+      const r = card.el.getBoundingClientRect();
+      const W = window.innerWidth, H = window.innerHeight;
+      if (r.top > H / 2 + 24 || r.left > W / 2 + 24) return [0, 0];
+      if (r.width > W * 0.8) {
+        const top = stats.el.isConnected && !stats.el.hidden ? stats.el.getBoundingClientRect().bottom : 0;
+        return [0, (top + r.top) / 2 - H / 2];
+      }
+      return [r.left / 2 - W / 2, 0];
+    },
     onFollowChange: (f) => {
       card.setFollowing(f);
       followCbs.forEach((cb) => cb(f));

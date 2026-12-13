@@ -378,6 +378,8 @@ kbd, .lb-hud kbd {
 .lb-card-link { color: var(--lb-accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--lb-accent) 40%, transparent); text-underline-offset: 2px; -webkit-user-select: text; user-select: text; }
 .lb-card-gone { margin: 10px 18px 0 !important; font-size: 12px; color: var(--lb-stale); }
 .lb-card-foot { display: flex; gap: 8px; padding: 12px 18px 0; }
+/* When the card scrolls (long trip lists), Follow stays reachable at the bottom. */
+.lb-card-foot { position: sticky; bottom: 0; z-index: 1; padding-top: 14px; background: linear-gradient(180deg, transparent, var(--lb-glass) 40%); }
 .lb-btn {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border-radius: 10px; cursor: pointer;
   font-weight: 620; font-size: 13px; border: 1px solid transparent; transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s;
@@ -516,7 +518,7 @@ kbd, .lb-hud kbd {
 
   /* card → bottom sheet above the dock */
   .lb-zone--right { top: auto; bottom: 0; left: 0; right: 0; width: auto; z-index: 4; }
-  .lb-card { border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(40px); padding-bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 70vh; max-height: 70dvh; overflow: auto; }
+  .lb-card { border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(40px); padding-bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 56vh; max-height: 56dvh; overflow: auto; } /* leaves the tapped vehicle visible above it */
   .lb-card.is-in { transform: none; }
 
   .lb-zone--bottom { left: 10px; right: 10px; width: auto; transform: none; bottom: 70px; }

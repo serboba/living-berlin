@@ -49,6 +49,23 @@ vertical arc (beams are nudged 7 m); `CollisionFilterExtension` draws nothing in
 
 **Hosting:** moved to Cloudflare, see below.
 
+## Bug hunt (2026-12-13, session 2)
+
+Deployed via Cloudflare's Git integration (production branch `claude/wonderful-faraday-bocns0`). The user reported that
+tapping vehicles showed no details and "a lot of bugs". Fixed the tap bug, then five agents tested the live app area by
+area (transit, HUD/mobile, feed layers, backend, map/atmosphere). ~35 fixes; highlights:
+- Taps: binary-attribute layers (vehicles, planes) never opened cards; 12 px tap radius; vehicles win over food points.
+- Mobile: landscape layout, shorter card with a pinned Follow button, follow-cam keeps the vehicle above the card,
+  links in cards, bigger touch targets, pixel ratio capped at 2 (iPhone was rendering at 3×), loader can't hang.
+- Transit: vehicles appear from the timetable even if the realtime API fails; stale delays dropped after 20 min;
+  GTFS-RT updates without stop_sequence (protobufjs reports 0) skipped; clock-offset and poll-overlap fixes.
+- Hub: failed connectors retry within 5 min; no early/empty alarms; stalled alarm chain re-armed by requests;
+  surrogate-safe chunking; index build time shipped as `dist/data/transit-built.txt`; `.node-version` = 22.
+- Layers: comment-only opening hours no longer "open"; radar says snow when it snows; live bike cards; per-frame
+  data rebuilds removed (rivers, landmarks, markets, space); clouds at high pitch; radar-only precipitation grades the map.
+Open: Call a Bike dock counts are synthetic upstream; some OSM markets tagged 24/7; fog barely visible at night;
+weekly timetable refresh needs a rebuild (push or "Retry deployment") without the GitHub secrets.
+
 ## Cloudflare port (2026-12-13, session 2)
 
 The user chose Cloudflare over Fly.io. Layout:
