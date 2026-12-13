@@ -15,7 +15,8 @@ import { SimpleMeshLayer } from '@deck.gl/mesh-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
 import { PathStyleExtension } from '@deck.gl/extensions';
 import type maplibregl from 'maplibre-gl';
-import { getJSON, type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
+import { transitApi } from '../transit/client.ts';
+import { type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
 import {
   MODE_LABEL, TRAM_COLOR, BUS_COLOR, FERRY_COLOR, RAIL_COLOR,
   type Mode, type VehicleRow, type RoutesResponse, type LinesResponse, type TransitLine, type TripDetail,
@@ -196,8 +197,8 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
   async function loadStatic(v: string) {
     const [r, l] = await Promise.all([
-      getJSON<RoutesResponse>('/api/transit/routes'),
-      getJSON<LinesResponse>('/api/transit/lines'),
+      transitApi.routes(),
+      transitApi.lines(),
     ]);
     routes = r.routes.map((x) => ({ ...x, rgb: vivid(hex(x.color)) }));
     lines = l.lines;
@@ -214,7 +215,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   async function loadBusLines() {
     busLinesState = 'loading';
     try {
-      const l = await getJSON<LinesResponse>('/api/transit/lines?modes=bus');
+      const l = await transitApi.lines(['bus']);
       busLines = l.lines;
       busPaths = busLines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: vivid(hex(ln.color)) })));
       busLinesState = 'done';
@@ -227,7 +228,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     if (detailLoading === key) return;
     detailLoading = key;
     try {
-      const d = await getJSON<TripDetail>(`/api/transit/trip/${encodeURIComponent(key)}`);
+      const d = await transitApi.trip(key);
       if (selectedKey === key) detail = { key, at: Date.now(), d };
     } catch {
       if (selectedKey === key) detail = { key, at: Date.now(), d: null };
@@ -239,7 +240,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   async function poll() {
     try {
       const recv = Date.now() / 1000;
-      const d = await getJSON<any>('/api/transit/vehicles');
+      const d = await transitApi.vehicles();
       status = d.status;
       rtMeta = { updated: d.realtime?.updated ?? null, stale: !!d.realtime?.stale, error: d.realtime?.error ?? null };
       if (d.version && d.version !== version) await loadStatic(d.version);

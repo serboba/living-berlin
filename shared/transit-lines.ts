@@ -2,8 +2,8 @@
 // GTFS index's shapes. Shapes are taken greedily by how many trips use them; parts already drawn for the same line
 // (the opposite direction, short-turn variants) are skipped, so each track is drawn about once per line.
 
-import { lineColor, lineKey, type Mode, type TransitIndex, type TransitLine } from '../../../shared/transit.ts';
-import { BERLIN } from '../../../shared/geo.ts';
+import { lineColor, lineKey, type Mode, type TransitIndex, type TransitLine } from './transit.ts';
+import { BERLIN } from './geo.ts';
 
 const KX = Math.cos((52.52 * Math.PI) / 180) * 111_320;
 const KY = 110_574;

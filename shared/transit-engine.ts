@@ -1,8 +1,8 @@
 // Vehicle position estimation (CLAUDE.md §4.1): timetable + GTFS-RT delays → interpolated position along the shape.
 
-import { lineColor, lineKey, type TransitIndex, type TripDetail, type VehicleRow } from '../../../shared/transit.ts';
-import { bearing, inBerlin } from '../../../shared/geo.ts';
-import type { RTData } from '../connectors/vbb-gtfsrt.ts';
+import { lineColor, lineKey, type TransitIndex, type TripDetail, type VehicleRow } from './transit.ts';
+import { bearing, inBerlin } from './geo.ts';
+import type { RTData } from './rt.ts';
 
 const TZ = 'Europe/Berlin';
 const ymdFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -25,6 +25,14 @@ export function serviceDayBase(ymd: string): number {
   const noonUtc = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8), 12);
   const noonLocal = noonUtc - tzOffsetMs(noonUtc);
   return Math.round(noonLocal / 1000) - 12 * 3600;
+}
+
+/** Base64 → bytes in any runtime (browser, Worker, Node). */
+function fromBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 function addDays(ymd: string, n: number): string {
@@ -53,7 +61,7 @@ export class TransitEngine {
   private shapeLat: Float64Array[];
 
   constructor(readonly index: TransitIndex) {
-    this.services = index.services.map((b) => new Uint8Array(Buffer.from(b, 'base64')));
+    this.services = index.services.map(fromBase64);
     const n = index.trips.id.length;
     this.tripEnd = new Int32Array(n);
     for (let i = 0; i < n; i++) {

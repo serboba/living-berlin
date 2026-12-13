@@ -1,6 +1,6 @@
 // Landmarks: ~200 notable places in Berlin from Wikidata (CC0), ranked by prominence (number of Wikipedia language
 // editions = sitelinks), each with the lead paragraph of its Wikipedia article (REST summary API, CC BY-SA 4.0).
-// Served at /api/feeds/wikidata-landmarks. Rebuilt weekly and cached in DATA_DIR; Wikimedia etiquette: descriptive
+// Served at /api/feeds/wikidata-landmarks. Rebuilt weekly and cached via core/store.ts; Wikimedia etiquette: descriptive
 // User-Agent with the repo URL (USER_AGENT), one SPARQL query per week, Wikipedia summaries fetched two at a time.
 import { USER_AGENT, type Connector } from '../core/connector.ts';
 import { DAY_MS, HOUR_MS, inBBox, readCache, writeCache } from './_city.ts';

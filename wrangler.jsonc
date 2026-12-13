@@ -1,0 +1,18 @@
+// Cloudflare Workers config. Deploys run from GitHub Actions (.github/workflows/ci.yml); see NOTES.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "living-berlin",
+  "main": "cf/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/healthz"]
+  },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
+  "build": { "command": "npx tsx tools/gen-feed-registry.ts" },
+  "observability": { "enabled": true }
+}

@@ -47,15 +47,50 @@ without a key the plane feed polls every 3 min and positions are extrapolated in
 **Gotchas:** satellite.js needs `worker.format: 'es'` in the Vite config; deck.gl `ArcLayer` can't draw a perfectly
 vertical arc (beams are nudged 7 m); `CollisionFilterExtension` draws nothing in interleaved mode (own declutter pass).
 
-**Hosting.** Fly.io is not required. A Cloudflare port (Pages + Worker/Durable Object cache, GTFS build in GitHub
-Actions → R2, positions computed in the browser) is feasible; waiting for the user's decision.
+**Hosting:** moved to Cloudflare, see below.
+
+## Cloudflare port (2026-12-13, session 2)
+
+The user chose Cloudflare over Fly.io. Layout:
+
+```
+Browser ──/assets, /data/transit-index.json.gz──▶ Workers Static Assets (dist/)
+   │
+   └─/api/*──▶ Worker (cf/worker.ts) ──▶ Hub Durable Object (cf/hub.ts, one instance, location hint weur)
+                                          • polls all 18 connectors with alarms, each on its own interval
+                                          • SQLite storage: connector caches (OSM, landmarks, TLEs) + last data of
+                                            every connector polled ≥ 60 s, in ≤ 500k-char chunks
+                                          • sleeps after 10 min without API requests; the next request wakes it and
+                                            gets the persisted data at once while fresh data is fetched
+```
+
+- **Transit moved into the browser.** The index takes ~100 MB of heap once parsed, too close to a Durable Object's
+  128 MB. A Web Worker (`web/src/transit/engine.worker.ts`) downloads the gzip index (4.3 MB, a static asset built
+  weekly in CI), polls `/api/transit/rt` every 15 s and runs the same engine (`shared/transit-engine.ts`). The RT
+  wire format (`shared/rt.ts`) only carries predictions from 15 min ago to 20 min ahead: ~40 KB gzipped instead of
+  ~700 KB for the whole feed, and identical vehicle positions/delays in a side-by-side check. A trip card fetches
+  that trip's full update list from `/api/transit/rt/trip/<key>`. Device clock skew is corrected from the `Date` header.
+- **One API for both hosts.** `server/src/core/api.ts` answers every `/api/*` path; the Node server
+  (`npm run dev`, local development and the Dockerfile) and the Durable Object both call it.
+- **Feeds stay plug-ins.** Workers can't list a folder, so `tools/gen-feed-registry.ts` writes
+  `server/src/feeds/_registry.ts` (runs before dev, build, test and `wrangler deploy`; a test fails if it's stale).
+- **Storage:** connectors use `core/store.ts` (sync read/write of named text); files on Node, Durable Object
+  SQLite on Cloudflare.
+- **Verified locally in workerd** (`wrangler dev`) against the live feeds: all 18 connectors OK (Overpass +
+  `opening_hours`, the 50 s landmarks build and protobuf decoding all run in the Workers runtime), 909 vehicles
+  moving / 855 with live delays, trip detail OK. Not yet verified on Cloudflare's network (no token in this session).
+- Cost estimate: one Durable Object alarm every ≤ 30 s while someone watches (~90k alarms/month if watched 24/7,
+  well inside the Workers Paid allowance), plus one DO request per client poll.
+- Fly.io config removed (`fly.toml`); the Dockerfile still builds a self-hostable Node image.
+- Gotchas: workerd only sends `Accept-Encoding` when asked, and Bright Sky's `format=plain` returns 400 without it
+  (now set in `getJson`/`getBytes`); the engine used Node's `Buffer` (replaced with `atob`).
 
 ## Status (2026-12-13, session 1)
 
 Phase 0 and Phase 1 are built and tested against the live feeds. **The app is not deployed yet:** this
 session had no `FLY_API_TOKEN` (see "Needs human"). Everything else for the MVP check is done.
 
-- Public URL: _not deployed yet_. Planned app name `living-berlin` → https://living-berlin.fly.dev
+- Public URL: _not deployed yet_ (now targeting Cloudflare Workers: `living-berlin.<subdomain>.workers.dev`)
 - Live test, Sunday 13 Dec 2026, 17:45 CET (local server and Docker image capped at 1 GB):
   - Transit: ~1,030 vehicles on the map (U-Bahn ~105, S-Bahn ~120, tram ~140, bus ~630, regional ~37),
     ~980 of them with live delay predictions from the VBB GTFS-RT feed (7,229 trip updates in the feed).
@@ -152,26 +187,26 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 
 ## Needs human
 
-1. **Fly.io deploy (one time).** This session had no Fly token, so nothing is deployed yet. Deploys are wired up
-   through GitHub Actions (`.github/workflows/ci.yml`): every push to `main` builds, tests, then runs
-   `flyctl deploy --remote-only`. To switch it on:
-   ```
-   fly apps create living-berlin                 # or another name; then update `app` in fly.toml
-   fly tokens create deploy -a living-berlin     # copy the token
-   ```
-   Add the token as the repository secret `FLY_API_TOKEN` (GitHub → Settings → Secrets and variables → Actions), then
-   merge this branch to `main`. Alternatively run `fly deploy` once from a checkout. The app will be at
-   https://living-berlin.fly.dev. With CI doing the deploys, agent sessions don't need the Fly token at all.
-   No volume is needed: the GTFS index (4 MB) is rebuilt on boot (~40 s, transit shows "building" meanwhile) and weekly.
-   1 GB RAM + 512 MB swap (in `fly.toml`) covers the server (~200–350 MB) plus the rebuild child (~500 MB).
+1. **Cloudflare deploy (one time).** Production runs on Cloudflare Workers (see "Cloudflare port" above). This session
+   has no Cloudflare token, so nothing is deployed yet. Deploys run from GitHub Actions (`.github/workflows/ci.yml`):
+   every push to `main`, plus a weekly run that rebuilds the timetable. To switch it on:
+   - Cloudflare plan: **Workers Paid ($5/month)**. The free plan's 10 ms CPU limit per invocation is too small for
+     decoding GTFS-RT (~7,000 trip updates) and the daily OpenStreetMap processing.
+   - Dashboard → My Profile → API Tokens → Create token → template **"Edit Cloudflare Workers"** (your account, all zones
+     or none). Copy the token and your **Account ID** (Workers & Pages overview, right sidebar).
+   - GitHub → Settings → Secrets and variables → Actions → add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+   - Create `main` from this branch (or merge it). The workflow builds the GTFS index, builds the app and runs
+     `wrangler deploy`. The app appears at `https://living-berlin.<your-subdomain>.workers.dev`; record it here.
+   - Optional: `npx wrangler secret put ADSB_LOL_API_KEY` for 15 s plane updates.
+   Agent sessions don't need the token: CI deploys.
 
 2. **Optional keys** (not needed to run): `ADSB_LOL_API_KEY` (faster plane polling), a Ticketmaster key (events
    layer), DB FaSta key (station lift/escalator status). Store as secrets, never in the repo.
-3. **Hosting decision:** stay on Fly.io (needs `FLY_API_TOKEN`) or port to Cloudflare (needs a Cloudflare API token).
 
 ## Next
 
-- Deploy, record the URL, run the MVP check (load time < 5 s, three live layers), tick it off.
-- Then Phase 2, starting with planes (adsb.lol).
+- Deploy (needs the two GitHub secrets above), record the URL, run the MVP check (load < 5 s, three live layers).
+- Measure real-GPU frame rate; consider a binary (typed-array) transit index to cut the 4.3 MB download and parse time.
+- Next roadmap items: trees, traffic glow, LoD2 buildings.
 - Ideas noted while building: show tunnels (U-Bahn is drawn at street level), use VBB line colours for U/S lines,
   draw route shapes on hover, persist the index on a volume to skip the boot rebuild.

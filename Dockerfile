@@ -10,6 +10,7 @@ COPY server server
 COPY tools tools
 COPY tests tests
 COPY web web
+COPY cf cf
 RUN npm run build && npm test && npm prune --omit=dev
 
 FROM node:22-slim

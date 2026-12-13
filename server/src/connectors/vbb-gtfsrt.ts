@@ -4,17 +4,8 @@ import { getBytes, type Connector } from '../core/connector.ts';
 
 const { transit_realtime } = GtfsRealtimeBindings;
 
-export interface TripRT {
-  canceled: boolean;
-  /** Absolute predicted times (s epoch) by stop_sequence: [seq, arr|null, dep|null][] */
-  stops: [number, number | null, number | null][];
-}
-
-export interface RTData {
-  feedTime: number; // s epoch from the feed header
-  /** key: `${tripId}|${startDate}` */
-  trips: Map<string, TripRT>;
-}
+export type { RTData, TripRT } from '../../../shared/rt.ts';
+import type { RTData, TripRT } from '../../../shared/rt.ts';
 
 const toNum = (v: any): number | null => (v == null ? null : typeof v === 'number' ? v : Number(v.toString()));
 

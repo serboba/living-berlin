@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TransitEngine, serviceDayBase, berlinYmd } from '../server/src/transit/engine.ts';
+import { TransitEngine, serviceDayBase, berlinYmd } from '../shared/transit-engine.ts';
 import type { TransitIndex } from '../shared/transit.ts';
 
 describe('service day', () => {

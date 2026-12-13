@@ -1,14 +1,10 @@
 // Helpers shared by the "City" feeds (city-food, city-markets, city-landmarks): Berlin wall-clock time, a small disk
-// cache under DATA_DIR, the daily OpenStreetMap snapshot (one Overpass query serves food and markets) and opening-hours
+// cache (core/store.ts), the daily OpenStreetMap snapshot (one Overpass query serves food and markets) and opening-hours
 // evaluation with the `opening_hours` package. Files starting with "_" are not loaded as connectors.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import OpeningHours from 'opening_hours';
 import { USER_AGENT } from '../core/connector.ts';
+import { readText, writeText } from '../core/store.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-export const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR || 'data');
 export const DAY_MS = 86_400_000;
 export const HOUR_MS = 3_600_000;
 /** Berlin bbox (CLAUDE.md §3). */
@@ -16,11 +12,12 @@ export const BBOX = { west: 13.08, south: 52.34, east: 13.76, north: 52.68 };
 export const inBBox = (lon: number, lat: number) => lon >= BBOX.west && lon <= BBOX.east && lat >= BBOX.south && lat <= BBOX.north;
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Disk cache
+// Snapshot cache (files on Node, Durable Object storage on Cloudflare)
 
 export function readCache<T>(name: string): { at: number; data: T } | null {
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, name), 'utf8'));
+    const text = readText(name);
+    const raw = text ? JSON.parse(text) : null;
     return raw && typeof raw.at === 'number' ? raw : null;
   } catch {
     return null;
@@ -28,14 +25,7 @@ export function readCache<T>(name: string): { at: number; data: T } | null {
 }
 
 export function writeCache(name: string, data: unknown, at = Date.now()) {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const file = path.join(DATA_DIR, name);
-    fs.writeFileSync(file + '.tmp', JSON.stringify({ at, data }));
-    fs.renameSync(file + '.tmp', file);
-  } catch (e) {
-    console.warn(`[city] could not write cache ${name}:`, e instanceof Error ? e.message : e);
-  }
+  writeText(name, JSON.stringify({ at, data }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

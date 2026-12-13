@@ -2,17 +2,13 @@
 // The browser propagates them with SGP4 (satellite.js), so the server only ships elements.
 // CelesTrak policy (https://celestrak.org/NORAD/documentation/gp-data-formats.php, FAQ): GP data changes at most every
 // 2 hours; clients that download more often get temporary HTTP 403 blocks; on a 403/404 stop and report.
-// So: each group is downloaded at most once every 2 h, cached on disk (DATA_DIR/celestrak-<group>.tle) and reused
+// So: each group is downloaded at most once every 2 h, cached via core/store.ts (celestrak-<group>.tle) and reused
 // across restarts; a 403/404 stops all CelesTrak requests for 24 h. If CelesTrak cannot be reached and nothing is
 // cached, the ISS elements come from wheretheiss.at (also at most every 2 h).
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Connector } from '../core/connector.ts';
+import { readText, writeText } from '../core/store.ts';
 import { getRaw, str } from './_nature-util.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR || 'data');
 const GP = 'https://celestrak.org/NORAD/elements/gp.php';
 const GROUPS = ['stations', 'visual'] as const;
 type Group = (typeof GROUPS)[number];
@@ -61,15 +57,14 @@ let blockedUntil = 0;
 let blockedReason: string | null = null;
 let loaded = false;
 
-const file = (g: string) => path.join(DATA_DIR, `celestrak-${g}.tle`);
+const file = (g: string) => `celestrak-${g}.tle`;
 
 function loadDisk() {
   loaded = true;
   for (const g of [...GROUPS, 'iss']) {
     try {
-      const f = file(g);
-      if (!fs.existsSync(f)) continue;
-      const raw = fs.readFileSync(f, 'utf8');
+      const raw = readText(file(g));
+      if (raw == null) continue;
       const m = raw.match(/^# fetchedAt=(\d+) from=(\S+)\n/);
       if (m) cache.set(g, { fetchedAt: +m[1], from: m[2] as Cached['from'], text: raw.slice(m[0].length) });
     } catch (e) {
@@ -79,12 +74,7 @@ function loadDisk() {
 }
 
 function saveDisk(g: string, c: Cached) {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(file(g), `# fetchedAt=${c.fetchedAt} from=${c.from}\n${c.text}`);
-  } catch (e) {
-    console.warn(`[celestrak] could not write cache ${g}:`, e instanceof Error ? e.message : e);
-  }
+  writeText(file(g), `# fetchedAt=${c.fetchedAt} from=${c.from}\n${c.text}`);
 }
 
 async function refreshGroup(g: Group, now: number) {

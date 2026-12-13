@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildLines, simplify } from '../server/src/transit/lines.ts';
-import { TransitEngine, serviceDayBase } from '../server/src/transit/engine.ts';
+import { buildLines, simplify } from '../shared/transit-lines.ts';
+import { TransitEngine, serviceDayBase } from '../shared/transit-engine.ts';
 import { lineColor, lineKey, LINE_COLORS, TRAM_COLOR, BUS_COLOR, type TransitIndex } from '../shared/transit.ts';
 
 describe('line colours', () => {

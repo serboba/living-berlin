@@ -34,11 +34,15 @@ See [CLAUDE.md](CLAUDE.md) for the spec and roadmap and [NOTES.md](NOTES.md) for
 | Bike share | nextbike Berlin GBFS | 60 s |
 | Rain radar | DWD RADOLAN via Bright Sky | 5 min |
 
-Browsers only talk to this server, never to the upstream APIs.
+Browsers only talk to this server, never to the upstream APIs. Vehicle positions are computed in the browser
+(a Web Worker) from the weekly timetable index and the live delays the server provides.
 
 ## Deploy
 
-`fly deploy` (see `fly.toml`). One shared-CPU machine with 1 GB RAM is enough.
+Production runs on **Cloudflare Workers**: static assets for the web app and the transit index, one Durable Object
+that polls every feed (`cf/`). GitHub Actions deploys `main` and rebuilds the timetable weekly; it needs the
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets (Workers Paid plan). To try the Cloudflare
+version locally: `npm run dev:cf` (wrangler dev). The Dockerfile still builds a self-hostable Node image.
 
 ## Credits
 

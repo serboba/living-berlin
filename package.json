@@ -3,13 +3,16 @@
   "version": "1.0.0",
   "description": "A live 3D map of Berlin driven by open data.",
   "scripts": {
-    "dev": "concurrently -k -n server,web \"tsx watch server/src/main.ts\" \"vite --config web/vite.config.ts\"",
-    "dev:server": "tsx watch server/src/main.ts",
-    "build": "tsc -p tsconfig.json && vite build --config web/vite.config.ts",
+    "dev": "npm run gen && concurrently -k -n server,web \"tsx watch server/src/main.ts\" \"vite --config web/vite.config.ts\"",
+    "dev:server": "npm run gen && tsx watch server/src/main.ts",
+    "build": "npm run typecheck && vite build --config web/vite.config.ts && node tools/stage-data.mjs",
     "start": "NODE_ENV=production tsx server/src/main.ts",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
-    "build-gtfs": "tsx tools/build-gtfs.ts"
+    "typecheck": "npm run gen && tsc -p tsconfig.json && tsc -p cf/tsconfig.json",
+    "test": "npm run gen && vitest run",
+    "build-gtfs": "tsx tools/build-gtfs.ts",
+    "gen": "tsx tools/gen-feed-registry.ts",
+    "dev:cf": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
   },
   "repository": {
     "type": "git",
@@ -28,6 +31,7 @@
     "unzipper": "^0.12.5"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
     "@deck.gl/core": "^9.4.2",
     "@deck.gl/extensions": "^9.4.2",
     "@deck.gl/geo-layers": "^9.4.2",
@@ -42,7 +46,8 @@
     "satellite.js": "^7.2.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
   },
   "type": "module",
   "private": true,

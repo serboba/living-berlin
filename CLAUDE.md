@@ -54,7 +54,7 @@ This file is the source of truth for every agent session working on this repo. R
 - Frontend: MapLibre GL JS + deck.gl, Vite, TypeScript
 - Base map: OpenFreeMap vector tiles (free, no key) with 3D building extrusions from OSM
 - Backend: Node.js + TypeScript (Fastify or Express), one connector module per data source
-- Hosting: Fly.io (same as living-dc); a single small machine is enough for the MVP
+- Hosting: Cloudflare Workers + one Durable Object (chosen by the human over Fly.io, see NOTES.md); deploys from GitHub Actions
 
 **Map defaults:** center `52.5200, 13.4050` (Mitte), zoom ~13, pitch ~60°. The area of interest is the Berlin city bounds, roughly `lon 13.08–13.76, lat 52.34–52.68`.
 
@@ -219,7 +219,7 @@ Check each source's exact license text when implementing it and update this list
 - [x] Clone and study `asbadatala/living-dc`; summarize its stack, connector pattern and deploy setup in `NOTES.md`
 - [x] Scaffold the project (frontend + backend + connector interface), reusing living-dc's structure
 - [x] Berlin base map in 3D (OpenFreeMap + OSM building extrusions), centered on Mitte
-- [ ] Deploy the empty map to Fly.io and record the public URL in `NOTES.md`
+- [ ] Deploy to Cloudflare Workers and record the public URL in `NOTES.md`
 
 ### Phase 1: MVP
 - [x] Rain radar layer (Bright Sky), animated
@@ -269,9 +269,19 @@ fbinter.stadt-berlin.de
 daten.berlin.de
 tiles.openfreemap.org
 stream.aisstream.io
-api.fly.io
-api.machines.dev
-registry.fly.io
+maps.mail.ru
+www.berlin.de
+query.wikidata.org
+en.wikipedia.org
+de.wikipedia.org
+gbfs.api.ridedott.com
+api.mobidata-bw.de
+api.viz.berlin.de
+luftdaten.berlin.de
+luftdaten.umweltbundesamt.de
+api.energy-charts.info
+celestrak.org
+api.wheretheiss.at
 ```
 
 Add more as the agent reports blocked hosts in `NOTES.md`.
@@ -280,12 +290,12 @@ Add more as the agent reports blocked hosts in `NOTES.md`.
 
 Store these as **network secrets** (not plain environment variables):
 
-- `FLY_API_TOKEN`: deploy token from `fly tokens create deploy`
+- GitHub repository secrets (not this environment): `CLOUDFLARE_API_TOKEN` ("Edit Cloudflare Workers" template) and `CLOUDFLARE_ACCOUNT_ID`
 - later, optional: `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET`, `AISSTREAM_API_KEY`
 
 ### 8.3 First session prompt
 
-> Read CLAUDE.md fully. Work through Phase 0 and Phase 1 of the roadmap until the MVP check passes and the app is live on Fly.io. Test every layer against the real feeds. Record progress, blocked hosts and the public URL in NOTES.md.
+> Read CLAUDE.md fully. Work through Phase 0 and Phase 1 of the roadmap until the MVP check passes and the app is live on Cloudflare. Test every layer against the real feeds. Record progress, blocked hosts and the public URL in NOTES.md.
 
 Run it in **Auto** permission mode so it doesn't stop for approvals.
 
