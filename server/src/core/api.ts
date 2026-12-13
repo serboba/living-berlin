@@ -56,6 +56,11 @@ function memoized(key: string, s: ConnectorState | undefined, make: () => unknow
   return body;
 }
 
+/** decodeURIComponent that returns null for a malformed escape (an error would turn a bad URL into a 500). */
+function decode(s: string): string | null {
+  try { return decodeURIComponent(s); } catch { return null; }
+}
+
 const json = (status: number, body: unknown, maxAge = 0): ApiResponse => ({ status, body: JSON.stringify(body), maxAge });
 
 export function handleApi(pathname: string, ctx: ApiContext): ApiResponse {
@@ -81,13 +86,14 @@ export function handleApi(pathname: string, ctx: ApiContext): ApiResponse {
   }
   if (pathname.startsWith('/api/transit/rt/trip/')) {
     const s = states.get('vbb-gtfsrt') as ConnectorState<RTData> | undefined;
-    const key = decodeURIComponent(pathname.slice('/api/transit/rt/trip/'.length));
+    const key = decode(pathname.slice('/api/transit/rt/trip/'.length));
+    if (key === null) return json(400, { error: 'bad trip key' });
     return json(200, { ...meta(s), trip: s?.data ? encodeTrip(s.data, key) : null }, 10);
   }
   if (pathname.startsWith('/api/feeds/')) {
-    const id = decodeURIComponent(pathname.slice('/api/feeds/'.length));
-    const s = states.get(id);
-    if (!s || isCoreConnector(id)) return json(404, { error: 'unknown feed' });
+    const id = decode(pathname.slice('/api/feeds/'.length));
+    const s = id === null ? undefined : states.get(id);
+    if (!s || id === null || isCoreConnector(id)) return json(404, { error: 'unknown feed' });
     const maxAge = Math.min(300, Math.max(5, Math.round(s.intervalMs / 4000)));
     return { status: 200, body: memoized(pathname, s, () => ({ ...meta(s), data: s.data ?? null })), maxAge };
   }

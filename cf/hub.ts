@@ -14,7 +14,15 @@ const IDLE_MS = 10 * 60_000;
 const PERSIST_MIN_INTERVAL_MS = 60_000;
 /** SQLite rows are capped at 2 MB; text is split into chunks well below that (UTF-8 can be 3 bytes per char). */
 const CHUNK_CHARS = 500_000;
+/** A failed connector is retried after this long (or its interval if shorter), not a whole interval later. */
+const RETRY_MS = 5 * 60_000;
+/** Alarms can fire a moment before the time they were set for (Date.now() only advances on I/O in Workers). */
+const DUE_SLACK_MS = 1500;
+/** If no alarm ran for this long while awake, the alarm chain is re-armed by the next request. */
+const ALARM_STALL_MS = 2 * 60_000;
 export const INDEX_URL = '/data/transit-index.json.gz';
+/** Written next to the index by tools/stage-data.mjs: its build time, for deploys that don't set TRANSIT_BUILT. */
+const BUILT_URL = '/data/transit-built.txt';
 
 export class Hub extends DurableObject<Env> {
   private connectors: Connector<any>[];
@@ -23,13 +31,31 @@ export class Hub extends DurableObject<Env> {
   private running = new Set<string>();
   private texts = new Map<string, string>();
   private lastRequest = 0;
+  private lastAlarm = 0;
   private sleeping = true;
+  private transitBuilt: number | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.connectors = allConnectors(env.DISABLE_CONNECTORS ? new RegExp(env.DISABLE_CONNECTORS) : null);
     for (const c of this.connectors) this.states.set(c.id, newState(c));
-    ctx.blockConcurrencyWhile(async () => this.restore());
+    this.transitBuilt = Number(env.TRANSIT_BUILT) || null;
+    ctx.blockConcurrencyWhile(async () => {
+      this.restore();
+      if (!this.transitBuilt) this.transitBuilt = await this.readTransitBuilt();
+    });
+  }
+
+  /** Build time of the deployed transit index from the static asset written at build time (Git-integration deploys). */
+  private async readTransitBuilt(): Promise<number | null> {
+    try {
+      const res = await this.env.ASSETS.fetch(new Request(`https://assets.local${BUILT_URL}`));
+      const text = res.ok ? (await res.text()).trim() : '';
+      return /^\d{12,14}$/.test(text) ? Number(text) : null;
+    } catch (e) {
+      console.warn('[hub] transit build time:', e instanceof Error ? e.message : e);
+      return null;
+    }
   }
 
   // ---------- storage ----------
@@ -65,8 +91,13 @@ export class Hub extends DurableObject<Env> {
     this.texts.set(name, text);
     const sql = this.ctx.storage.sql;
     sql.exec('DELETE FROM texts WHERE name = ?', name);
-    for (let i = 0, part = 0; i < text.length || part === 0; i += CHUNK_CHARS, part++) {
-      sql.exec('INSERT INTO texts (name, part, body) VALUES (?, ?, ?)', name, part, text.slice(i, i + CHUNK_CHARS));
+    for (let i = 0, part = 0; i < text.length || part === 0; part++) {
+      let end = Math.min(i + CHUNK_CHARS, text.length);
+      // Never split a surrogate pair (emoji in OSM names): a lone surrogate would not survive the UTF-8 round trip.
+      const last = text.charCodeAt(end - 1);
+      if (end < text.length && last >= 0xd800 && last <= 0xdbff) end--;
+      sql.exec('INSERT INTO texts (name, part, body) VALUES (?, ?, ?)', name, part, text.slice(i, end));
+      i = end;
     }
   }
 
@@ -77,6 +108,11 @@ export class Hub extends DurableObject<Env> {
     this.running.add(c.id);
     try {
       await tick(c, s);
+      if (s.lastError) {
+        // Retry a failure (e.g. a busy Overpass returning 504) sooner than the next regular poll.
+        const retry = Date.now() + Math.min(c.intervalMs, RETRY_MS);
+        if (retry < (this.nextDue.get(c.id) ?? Infinity)) this.nextDue.set(c.id, retry);
+      }
       if (c.intervalMs >= PERSIST_MIN_INTERVAL_MS && s.updated && !s.lastError) {
         this.writeText(`state:${c.id}`, JSON.stringify({ updated: s.updated, data: s.data }));
       }
@@ -95,9 +131,10 @@ export class Hub extends DurableObject<Env> {
 
   async alarm() {
     const now = Date.now();
+    this.lastAlarm = now;
     if (now - this.lastRequest > IDLE_MS) { this.sleeping = true; return; }
     for (const c of this.connectors) {
-      if (this.running.has(c.id) || (this.nextDue.get(c.id) ?? 0) > now) continue;
+      if (this.running.has(c.id) || (this.nextDue.get(c.id) ?? 0) > now + DUE_SLACK_MS) continue;
       this.nextDue.set(c.id, now + c.intervalMs);
       // Not awaited: a slow connector (the weekly landmarks build takes ~50 s) must not hold back the 30 s ones.
       // The object stays alive while clients keep polling.
@@ -110,14 +147,16 @@ export class Hub extends DurableObject<Env> {
 
   async fetch(req: Request): Promise<Response> {
     this.lastRequest = Date.now();
-    if (this.sleeping) {
+    // Wake up, or re-arm a broken alarm chain (an alarm that kept failing until the runtime gave up retrying it).
+    if (this.sleeping || this.lastRequest - this.lastAlarm > ALARM_STALL_MS) {
       this.sleeping = false;
+      this.lastAlarm = this.lastRequest;
       await this.ctx.storage.setAlarm(Date.now());
     }
     const url = new URL(req.url);
     const r = handleApi(url.pathname, {
       states: this.states,
-      transit: { status: 'ready', error: null, built: Number(this.env.TRANSIT_BUILT) || null, indexUrl: INDEX_URL },
+      transit: { status: 'ready', error: null, built: this.transitBuilt, indexUrl: INDEX_URL },
     });
     return new Response(req.method === 'HEAD' ? null : r.body, {
       status: r.status,
