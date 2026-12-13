@@ -85,13 +85,16 @@ None so far. All MVP hosts answered from this session (network was unrestricted)
 
 ## Needs human
 
-1. **Fly.io deploy token.** Create the app and a deploy token, then either give the session the token or deploy once
-   by hand:
+1. **Fly.io deploy (one time).** This session had no Fly token, so nothing is deployed yet. Deploys are wired up
+   through GitHub Actions (`.github/workflows/ci.yml`): every push to `main` builds, tests, then runs
+   `flyctl deploy --remote-only`. To switch it on:
    ```
-   fly apps create living-berlin        # or another name; update fly.toml `app`
-   fly deploy                           # from the repo root
-   fly tokens create deploy -a living-berlin   # for later agent sessions (store as a network secret)
+   fly apps create living-berlin                 # or another name; then update `app` in fly.toml
+   fly tokens create deploy -a living-berlin     # copy the token
    ```
+   Add the token as the repository secret `FLY_API_TOKEN` (GitHub → Settings → Secrets and variables → Actions), then
+   merge this branch to `main`. Alternatively run `fly deploy` once from a checkout. The app will be at
+   https://living-berlin.fly.dev. With CI doing the deploys, agent sessions don't need the Fly token at all.
    No volume is needed: the GTFS index (4 MB) is rebuilt on boot (~40 s, transit shows "building" meanwhile) and weekly.
    1 GB RAM + 512 MB swap (in `fly.toml`) covers the server (~200–350 MB) plus the rebuild child (~500 MB).
 
