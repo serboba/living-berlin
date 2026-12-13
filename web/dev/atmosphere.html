@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dev: atmosphere (clouds, rain, snow, fog, lightning)</title>
+  <style>
+    #panel { position: absolute; top: 12px; left: 12px; z-index: 5; max-width: 420px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(12, 16, 24, 0.72); color: #e8edf5; font: 12px/1.45 system-ui, sans-serif; white-space: pre-line; backdrop-filter: blur(6px); }
+    #panel b { color: #fff; }
+    #panel .preview { display: inline-block; margin-bottom: 4px; padding: 1px 6px; border-radius: 4px; background: #e8a23a; color: #111; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="panel"></div>
+  <script type="module" src="./atmosphere.ts"></script>
+</body>
+</html>

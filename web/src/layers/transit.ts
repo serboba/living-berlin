@@ -30,17 +30,17 @@ const POLL_MS = 5_000;
 const BLEND_S = 1.2; // position blend after a new snapshot
 const TURN_S = 0.8; // heading blend
 const FADE_S = 0.6; // appear / disappear
-const TRAIL_S = 14; // trail length in seconds of travel
+const TRAIL_S = 28; // trail length in seconds of travel
 const BUS_LINES_ZOOM = 13.5;
 
 /** Real-world sizes (m) and the minimum on-screen size (px) so vehicles stay readable when zoomed out. */
 const SPEC: Record<Mode, { len: number; wid: number; hgt: number; minLen: number; minWid: number; z: number }> = {
-  rail: { len: 120, wid: 2.9, hgt: 4.4, minLen: 22, minWid: 5.5, z: 0.6 },
-  sbahn: { len: 110, wid: 3.1, hgt: 3.6, minLen: 20, minWid: 5.5, z: 0.6 },
-  ubahn: { len: 98, wid: 2.7, hgt: 3.3, minLen: 18, minWid: 5, z: 0.5 },
-  tram: { len: 38, wid: 2.4, hgt: 3.4, minLen: 12, minWid: 4.5, z: 0.4 },
-  bus: { len: 15, wid: 2.55, hgt: 3.1, minLen: 8, minWid: 4, z: 0.4 },
-  ferry: { len: 25, wid: 6, hgt: 2.6, minLen: 11, minWid: 5, z: 0.2 },
+  rail: { len: 120, wid: 2.9, hgt: 4.4, minLen: 30, minWid: 8, z: 0.6 },
+  sbahn: { len: 110, wid: 3.1, hgt: 3.6, minLen: 28, minWid: 8, z: 0.6 },
+  ubahn: { len: 98, wid: 2.7, hgt: 3.3, minLen: 26, minWid: 7.5, z: 0.5 },
+  tram: { len: 38, wid: 2.4, hgt: 3.4, minLen: 17, minWid: 7, z: 0.4 },
+  bus: { len: 15, wid: 2.55, hgt: 3.1, minLen: 11, minWid: 6, z: 0.4 },
+  ferry: { len: 25, wid: 6, hgt: 2.6, minLen: 14, minWid: 7, z: 0.2 },
 };
 
 /** Representative colour per mode for the legend (BVG/VBB product colours). */
@@ -92,13 +92,14 @@ function prism(rings: { z: number; sx: number; sy: number; shade: number }[], to
   return { positions: { value: new Float32Array(pos), size: 3 }, colors: { value: new Float32Array(col), size: 3 } };
 }
 
+// Shading is baked into vertex colours (unlit): it reads well on light and dark bases and needs no scene lights.
 const BODY_MESH = prism([
-  { z: 0, sx: 1, sy: 1, shade: 0.78 }, // skirt
-  { z: 0.18, sx: 1, sy: 1, shade: 1 }, // body
-  { z: 0.45, sx: 1, sy: 1, shade: 0.34 }, // window band
-  { z: 0.78, sx: 1, sy: 1, shade: 0.95 }, // roof bevel
+  { z: 0, sx: 1, sy: 1, shade: 0.55 }, // skirt
+  { z: 0.16, sx: 1, sy: 1, shade: 0.86 }, // body
+  { z: 0.44, sx: 1, sy: 1, shade: 0.3 }, // window band
+  { z: 0.78, sx: 1, sy: 1, shade: 0.8 }, // roof bevel
   { z: 1, sx: 0.985, sy: 0.72, shade: 0 },
-], 0.9);
+], 1);
 const PLATE_MESH = prism([{ z: 0, sx: 1, sy: 1, shade: 1 }, { z: 1, sx: 1, sy: 1, shade: 0 }], 1, 0.03, 0.5);
 
 // ---------- state ----------
@@ -143,7 +144,7 @@ function delayRGB(d: number | null): RGB {
   return DELAY_OK;
 }
 
-export function createTransitLayer(): LayerController {
+export function createTransitLayer(opts: { network?: boolean } = {}): LayerController {
   let map: maplibregl.Map | null = null;
   let version: string | null = null;
   let routes: Route[] = [];
@@ -507,8 +508,9 @@ export function createTransitLayer(): LayerController {
         instanceModelMatrix: { value: bodyMat, size: 12 },
         getColor: { value: bodyCol, size: 4, normalized: true },
       } } as any,
-      material: { ambient: 0.55, diffuse: 0.55, shininess: 48, specularColor: [70, 70, 70] },
+      material: false,
       pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90],
+      parameters: (window as any).__dbgAlways ? { depthCompare: 'always', cullMode: 'back' } : {},
     }));
     return out;
   }
@@ -605,7 +607,7 @@ export function createTransitLayer(): LayerController {
       if (!controller.visible) return [];
       const { now, zoom } = frame(nowMs);
       if (zoom >= BUS_LINES_ZOOM - 0.5 && busLinesState === 'none' && version) void loadBusLines();
-      return [...networkLayers(zoom), ...vehicleLayers(now, zoom)];
+      return [...(opts.network === false ? [] : networkLayers(zoom)), ...vehicleLayers(now, zoom)];
     },
 
     meta(): LayerMeta {

@@ -7,7 +7,7 @@ import type { CameraPreset } from './types.ts';
 export const PRESETS: CameraPreset[] = [
   { key: '1', name: 'Overview', area: 'All of Berlin', center: [13.404, 52.507], zoom: 10.7, pitch: 42, bearing: -8 },
   { key: '2', name: 'Mitte', area: 'Unter den Linden', center: [13.3965, 52.5172], zoom: 14.3, pitch: 62, bearing: -22 },
-  { key: '3', name: 'Alexanderplatz', area: 'Fernsehturm', center: [13.4094, 52.5212], zoom: 16.1, pitch: 70, bearing: 32 },
+  { key: '3', name: 'Alexanderplatz', area: 'Fernsehturm', center: [13.4094, 52.5208], zoom: 15.7, pitch: 70, bearing: 32 },
   { key: '4', name: 'Brandenburger Tor', area: 'Pariser Platz', center: [13.3777, 52.5163], zoom: 16.4, pitch: 68, bearing: 84 },
   { key: '5', name: 'Potsdamer Platz', area: 'Tiergarten', center: [13.3759, 52.5094], zoom: 16, pitch: 68, bearing: -38 },
   { key: '6', name: 'Oberbaumbrücke', area: 'Spree, Kreuzberg', center: [13.4456, 52.5018], zoom: 16.2, pitch: 66, bearing: 122 },
@@ -43,7 +43,9 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
   const dimBtn = h('button', { class: 'lb-cbtn', type: 'button', title: 'Switch between 2D and 3D' }, icon('square'), h('span', { class: 'lb-cbtn-label', text: '2D' }));
   const zin = h('button', { class: 'lb-cbtn lb-cbtn--icon', type: 'button', 'aria-label': 'Zoom in', title: 'Zoom in' }, icon('plus'));
   const zout = h('button', { class: 'lb-cbtn lb-cbtn--icon', type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out' }, icon('minus'));
-  const needle = h('span', { class: 'lb-needle' }, h('i', { class: 'n' }), h('i', { class: 's' }));
+  const tpl = document.createElement('template');
+  tpl.innerHTML = '<svg class="lb-needle" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.2"/><path d="M12 3.6l3 8.4h-6z" class="n"/><path d="M12 20.4l3-8.4h-6z" class="s"/></svg>';
+  const needle = tpl.content.firstElementChild as SVGSVGElement;
   const compass = h('button', { class: 'lb-cbtn lb-cbtn--icon lb-compass', type: 'button', 'aria-label': 'Reset bearing to north', title: 'Reset north' }, needle);
 
   const el = h('div', { class: 'lb-camera' },
@@ -110,6 +112,8 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
   const canvas = map.getCanvasContainer();
   canvas.addEventListener('pointerdown', userTouched);
   canvas.addEventListener('wheel', userTouched, { passive: true });
+  // The user zooming while following takes over the zoom level; the camera keeps tracking the centre.
+  map.on('zoomstart', (e: any) => { if (e.originalEvent && follow) followZoom = NaN; });
 
   // ---------- follow ----------
   function startFollow(pos: () => [number, number] | null) {
@@ -139,15 +143,13 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
       else {
         const c = map.getCenter();
         const k = reducedMotion() ? 1 : 1 - Math.exp(-dt * 3.2);
-        cam.center = [c.lng + (target[0] - c.lng) * k, c.lat + (target[1] - c.lat) * k];
+        if (Math.abs(target[0] - c.lng) + Math.abs(target[1] - c.lat) > 1e-7) cam.center = [c.lng + (target[0] - c.lng) * k, c.lat + (target[1] - c.lat) * k];
         const z = map.getZoom();
-        if (Math.abs(followZoom - z) > 0.01) cam.zoom = z + (followZoom - z) * k;
+        if (!Number.isNaN(followZoom) && Math.abs(followZoom - z) > 0.01) cam.zoom = z + (followZoom - z) * k;
       }
     }
     if (touring && !flying && t > tourPausedUntil && !map.isMoving()) {
       cam.bearing = map.getBearing() + TOUR_DEG_PER_S * dt * (reducedMotion() ? 0.4 : 1);
-    } else if (touring && follow && t > tourPausedUntil) {
-      cam.bearing = map.getBearing() + TOUR_DEG_PER_S * dt;
     }
     if (cam.center || cam.zoom != null || cam.bearing != null) map.jumpTo(cam);
     requestAnimationFrame(loop);

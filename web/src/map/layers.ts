@@ -2,7 +2,7 @@
 // Every paint value is derived from a Palette, so applyTimeOfDay can recompute and diff them live.
 import type { LayerSpecification, ExpressionSpecification } from 'maplibre-gl';
 import type { Palette } from './palette.ts';
-import { mix } from './palette.ts';
+import { mix, scale } from './palette.ts';
 
 export const SRC = 'openmaptiles';
 const F_REG = ['Noto Sans Regular'];
@@ -49,7 +49,16 @@ export function buildingColor(p: Palette): E {
   ] as E;
 }
 
-export function buildLayers(p: Palette): LayerSpecification[] {
+/** Night wall pattern per building: offices (tall) get cool light, homes warm, some sparse. */
+export function buildingPattern(): E {
+  return ['step', HEIGHT,
+    ['match', VARIANT, [0, 3, 6], 'lb-win-sparse', 'lb-win-warm'],
+    60, ['match', VARIANT, [2, 5], 'lb-win-warm', 'lb-win-office'],
+  ] as E;
+}
+
+/** `windows`: use the lit-windows wall pattern (needs ensureWindowImages first). */
+export function buildLayers(p: Palette, windows = false): LayerSpecification[] {
   const roadClassesMajor = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'];
   const roadLine = (id: string, filter: E, color: string, w: E, extra: Partial<LayerSpecification> & { paint?: Record<string, unknown> } = {}): LayerSpecification => ({
     id, type: 'line', source: SRC, 'source-layer': 'transportation', filter,
@@ -86,7 +95,7 @@ export function buildLayers(p: Palette): LayerSpecification[] {
     { id: 'background', type: 'background', paint: { 'background-color': p.land } },
 
     // ---------- ground ----------
-    { id: 'landuse-residential', type: 'fill', source: SRC, 'source-layer': 'landuse', filter: cls('residential', 'suburb', 'neighbourhood'), paint: { 'fill-color': p.landRes } },
+    { id: 'landuse-residential', type: 'fill', source: SRC, 'source-layer': 'landuse', filter: cls('residential', 'suburb', 'neighbourhood'), paint: { 'fill-color': ['interpolate', ['linear'], ['zoom'], 10, scale(p.landRes, 0.93), 13.5, p.landRes] } },
     { id: 'landuse-commercial', type: 'fill', source: SRC, 'source-layer': 'landuse', filter: cls('commercial', 'retail'), paint: { 'fill-color': p.landCom } },
     { id: 'landuse-industrial', type: 'fill', source: SRC, 'source-layer': 'landuse', filter: cls('industrial', 'railway', 'garages', 'quarry'), paint: { 'fill-color': p.landInd } },
     { id: 'landcover-farmland', type: 'fill', source: SRC, 'source-layer': 'landcover', filter: cls('farmland'), paint: { 'fill-color': p.farmland } },
@@ -120,10 +129,23 @@ export function buildLayers(p: Palette): LayerSpecification[] {
     { id: 'building-3d', type: 'fill-extrusion', source: SRC, 'source-layer': 'building', minzoom: 13, filter: ['!', ['has', 'hide_3d']],
       paint: {
         'fill-extrusion-color': buildingColor(p),
-        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.6, HEIGHT],
-        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.6, BASE],
+        ...(windows ? { 'fill-extrusion-pattern': buildingPattern() } : {}),
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.4, HEIGHT],
+        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.4, BASE],
         'fill-extrusion-opacity': 1,
         'fill-extrusion-vertical-gradient': true,
+      } },
+
+    // Night only, close up: a thin dark cap over each roof, so the lit-windows pattern shows on the walls but not
+    // the roofs. Zoomed out, the roofs keep the pattern and read as a carpet of city lights.
+    { id: 'building-roof', type: 'fill-extrusion', source: SRC, 'source-layer': 'building', minzoom: 14.3, filter: ['!', ['has', 'hide_3d']],
+      layout: { visibility: windows ? 'visible' : 'none' },
+      paint: {
+        'fill-extrusion-color': p.roof,
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.4, ['+', HEIGHT, 0.6]],
+        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.4, ['max', BASE, HEIGHT]],
+        'fill-extrusion-opacity': 1,
+        'fill-extrusion-vertical-gradient': false,
       } },
 
     // ---------- labels ----------

@@ -70,6 +70,15 @@ export function mountHud(opts: MountHudOptions): Hud {
   // Keep the loading screen on top until hideLoading().
   if (loader.el.isConnected) document.body.append(loader.el);
 
+  // OSM's guidelines allow tucking the attribution behind the (i) button on small screens only.
+  if (window.matchMedia('(max-width: 699px)').matches) {
+    map.once('load', () => {
+      const a = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+      a?.classList.remove('maplibregl-compact-show');
+      a?.removeAttribute('open');
+    });
+  }
+
   // ---------- theme ----------
   let mode = '';
   const applyTheme = () => {

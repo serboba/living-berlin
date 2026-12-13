@@ -43,7 +43,7 @@ export function createBrand(weather: WeatherSource | null) {
   const tick = (now: Date) => {
     const [H, M, S] = fmtTime.format(now).split(':');
     setText(hm, `${H}:${M}`);
-    setText(sec, S ?? '');
+    setText(sec, S ? `:${S}` : '');
     setText(date, fmtDate.format(now));
   };
   tick(new Date());

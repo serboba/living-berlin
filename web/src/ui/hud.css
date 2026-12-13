@@ -69,7 +69,8 @@ html.lb-root #map { position: absolute; inset: 0; }
 .lb-zone--tl { top: 16px; left: 16px; width: 304px; bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
 .lb-zone--top { top: 16px; left: 50%; transform: translateX(-50%); }
 .lb-zone--right { top: 16px; right: 16px; width: 344px; }
-.lb-zone--bottom { bottom: 18px; left: 50%; transform: translateX(-50%); width: min(600px, calc(100vw - 2 * 340px)); }
+.lb-zone--bottom { bottom: 18px; left: 340px; right: 476px; display: flex; justify-content: center; }
+.lb-zone--bottom > .lb-timeline { width: 100%; max-width: 620px; }
 .lb-zone--br { bottom: 18px; right: 16px; }
 
 /* ---------- wordmark ---------- */
@@ -87,9 +88,9 @@ html.lb-root #map { position: absolute; inset: 0; }
 }
 .lb-live-tag i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; animation: lb-blink 2.4s ease-in-out infinite; }
 .lb-brand-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 14px; }
-.lb-clock { display: flex; align-items: flex-start; gap: 3px; font-variant-numeric: tabular-nums; line-height: 0.9; }
+.lb-clock { display: flex; align-items: baseline; gap: 0; font-variant-numeric: tabular-nums; line-height: 0.9; }
 .lb-clock-hm { font-size: 44px; font-weight: 520; font-stretch: 78%; letter-spacing: -0.02em; }
-.lb-clock-s { font-size: 17px; font-weight: 560; font-stretch: 80%; color: var(--lb-accent); margin-top: 3px; min-width: 2ch; }
+.lb-clock-s { font-size: 22px; font-weight: 480; font-stretch: 78%; color: var(--lb-muted); min-width: 3ch; letter-spacing: -0.01em; }
 .lb-date { font-size: 12.5px; color: var(--lb-muted); text-align: right; line-height: 1.25; max-width: 11ch; }
 
 .lb-wx { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--lb-line); }
@@ -263,10 +264,9 @@ kbd, .lb-hud kbd {
 .lb-cbtn.is-on .lb-ic { animation: lb-spin 6s linear infinite; }
 .lb-sep { width: 1px; height: 22px; background: var(--lb-line); margin: 0 4px; }
 .lb-compass { perspective: 60px; }
-.lb-needle { position: relative; width: 10px; height: 22px; display: block; transition: transform 0.08s linear; }
-.lb-needle i { position: absolute; left: 0; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; }
-.lb-needle .n { top: 0; border-bottom: 11px solid var(--lb-accent); }
-.lb-needle .s { bottom: 0; border-top: 11px solid #c5cedb; opacity: 0.75; }
+.lb-needle { width: 22px; height: 22px; display: block; transition: transform 0.08s linear; }
+.lb-needle .n { fill: var(--lb-accent); }
+.lb-needle .s { fill: #c5cedb; opacity: 0.6; }
 
 .lb-views { position: absolute; bottom: calc(100% + 8px); right: 0; width: 272px; padding: 8px; border-radius: 16px; transform-origin: bottom right; animation: lb-pop 0.22s var(--lb-ease); }
 .lb-views-title { padding: 6px 10px 8px; font-size: 12px; color: var(--lb-muted); font-weight: 600; }
@@ -278,6 +278,7 @@ kbd, .lb-hud kbd {
 .lb-view-name { font-size: 13.5px; font-weight: 600; }
 .lb-view-area { font-size: 11.5px; color: var(--lb-muted); }
 .lb-view:hover, .lb-view:focus-visible { background: rgba(255, 255, 255, 0.07); }
+.lb-view:focus-visible { outline-width: 1px; outline-offset: -1px; }
 .lb-view.is-current { background: color-mix(in srgb, var(--lb-accent) 11%, transparent); }
 .lb-view.is-current kbd { background: var(--lb-accent); color: var(--lb-accent-ink); border-color: transparent; }
 
@@ -406,7 +407,8 @@ kbd, .lb-hud kbd {
   .lb-stat { min-width: 0; padding: 8px 14px 9px; }
   .lb-stat-num { font-size: 25px; }
   .lb-zone--right { top: 104px; }
-  .lb-zone--bottom { left: 336px; transform: none; width: auto; right: 360px; }
+  .lb-zone--bottom { right: 16px; bottom: 76px; justify-content: flex-end; }
+  .lb-root .maplibregl-ctrl-bottom-right { bottom: 172px; }
 }
 
 /* ---------- mobile ---------- */
@@ -418,7 +420,7 @@ kbd, .lb-hud kbd {
   .lb-brand-top .lb-live-tag { display: none; }
   .lb-brand-row { grid-column: 1; margin-top: 6px; justify-content: flex-start; }
   .lb-clock-hm { font-size: 26px; }
-  .lb-clock-s { font-size: 12px; margin-top: 1px; }
+  .lb-clock-s { font-size: 15px; }
   .lb-date { display: none; }
   .lb-wx { grid-column: 2; grid-row: 1 / 3; margin: 0; padding: 0 0 0 12px; border: 0; border-left: 1px solid var(--lb-line); grid-template-columns: auto auto; row-gap: 0; column-gap: 6px; }
   .lb-wx-text { grid-column: 1 / 3; }

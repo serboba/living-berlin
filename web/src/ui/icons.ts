@@ -20,7 +20,7 @@ const P: Record<string, string> = {
   'minus': '<path d="M5 12h14"/>',
   'close': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   'chevron': '<path d="M8 10l4 4 4-4"/>',
-  'orbit': '<ellipse cx="12" cy="12" rx="9" ry="4.2"/><path d="M17.8 8.6l1.9-.9-.5 2.1" /><circle cx="12" cy="12" r="1.8" fill="currentColor"/>',
+  'orbit': '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 3.8v3.6h-3.6"/><circle cx="12" cy="12" r="2" fill="currentColor"/>',
   'follow': '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>',
   'cube': '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
   'square': '<rect x="4.5" y="4.5" width="15" height="15" rx="1.5"/><path d="M4.5 12h15M12 4.5v15" opacity=".45"/>',

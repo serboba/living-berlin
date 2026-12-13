@@ -28,6 +28,10 @@ export interface Palette {
   glow: string; glowOpacity: number; rail: string; railOpacity: number;
   // buildings (4 variants per height class) + lit-window tint
   bLow: string[]; bMid: string[]; bTall: string[]; bLit: string[]; litMix: number;
+  /** 0..1; above 0.5 the walls switch to the lit-windows pattern. */
+  windows: number;
+  /** Roof colour while the windows pattern is on. */
+  roof: string;
   // labels
   labelInk: string; labelHalo: string; districtInk: string; waterInk: string; streetInk: string;
   // sky + light
@@ -40,39 +44,39 @@ export interface Palette {
 }
 
 const DAY: Palette = {
-  land: '#e9e5dc', landRes: '#e4dfd5', landInd: '#dfdcd7', landCom: '#e8e0d5',
-  park: '#bcd59c', grass: '#c6dca8', wood: '#99bf84', cemetery: '#b6cc9f', farmland: '#e4e6c8', sand: '#efe3c3', pitch: '#b5d89c',
-  water: '#78b6d6', waterEdge: '#b4dcef', waterway: '#86bfdc',
+  land: '#ebe6db', landRes: '#e3ddd0', landInd: '#dcd9d4', landCom: '#e6ddcf',
+  park: '#aed08a', grass: '#bcd897', wood: '#8bb873', cemetery: '#a9c690', farmland: '#e2e5c2', sand: '#efe1bd', pitch: '#a6d38c',
+  water: '#5fa9d2', waterEdge: '#a6d9f0', waterway: '#6fb3d8',
   roadMotor: '#fff1d2', roadMajor: '#ffffff', roadSecondary: '#fdfcf9', roadMinor: '#f8f6f1', roadPath: '#f2eee6',
   casing: '#d3cabb', casingMotor: '#d9b582',
   glow: '#ffffff', glowOpacity: 0, rail: '#a9a39a', railOpacity: 0.55,
   bLow: ['#fbf8f3', '#f6f1ea', '#faf6ef', '#f2ede6'],
   bMid: ['#f7f5f1', '#f1efeb', '#f9f6f1', '#eeebe7'],
   bTall: ['#eef3f8', '#e6eef6', '#f3f6fa', '#e2eaf3'],
-  bLit: ['#fbf8f3', '#f6f1ea', '#eef3f8'], litMix: 0,
+  bLit: ['#fbf8f3', '#f6f1ea', '#eef3f8'], litMix: 0, windows: 0, roof: '#f2efe9',
   labelInk: '#4a4540', labelHalo: '#fbf8f2', districtInk: '#6b5f52', waterInk: '#2f6d91', streetInk: '#6a645c',
   sky: '#86bfe8', horizon: '#e9f1f5', fog: '#e9eef0',
   skyHorizonBlend: 0.6, horizonFogBlend: 0.6, fogGroundBlend: 0.35, atmosphereBlend: 0.7,
-  lightColor: '#fffaf0', lightIntensity: 0.5,
+  lightColor: '#fffbf2', lightIntensity: 0.6,
   snow: '#f3f6f9',
   accent: '#e0663a', ink: '#1f2328', inkMuted: '#5d646c', panel: 'rgba(255,253,249,0.82)', panelBorder: 'rgba(40,40,40,0.10)',
 };
 
 const GOLDEN: Palette = {
-  land: '#efdcc4', landRes: '#ecd5ba', landInd: '#e3d3c2', landCom: '#eed4b8',
-  park: '#bfc68a', grass: '#c9cd95', wood: '#93a46f', cemetery: '#b5bb8c', farmland: '#e9dcb2', sand: '#f2d8ad', pitch: '#bdc98a',
-  water: '#7ea6c2', waterEdge: '#f4cfa0', waterway: '#88aec8',
+  land: '#eedfcf', landRes: '#e9d8c6', landInd: '#e1d5ca', landCom: '#ebd8c4',
+  park: '#b5c68e', grass: '#c0cc98', wood: '#8ba072', cemetery: '#adb98e', farmland: '#e8dcb8', sand: '#f0d9b4', pitch: '#b2c88c',
+  water: '#6f9fc4', waterEdge: '#f7d2a6', waterway: '#7aa7c9',
   roadMotor: '#fde2b6', roadMajor: '#fff3e2', roadSecondary: '#fcefdf', roadMinor: '#f7e9d7', roadPath: '#f0dfc9',
   casing: '#cfb293', casingMotor: '#d39a62',
   glow: '#ffd29a', glowOpacity: 0, rail: '#a38f7c', railOpacity: 0.5,
-  bLow: ['#f7e8d6', '#f2e1cd', '#f6e6d6', '#efddc9'],
-  bMid: ['#f4e6d8', '#eee0d2', '#f6eadc', '#ebdccf'],
-  bTall: ['#f1e7e0', '#e9e0dc', '#f4ece6', '#e4dcda'],
-  bLit: ['#f7e8d6', '#f2e1cd', '#f1e7e0'], litMix: 0,
+  bLow: ['#f9e6d0', '#f4dec6', '#f8e4d0', '#f1dac2'],
+  bMid: ['#f7e5d2', '#f1dfcc', '#f9e8d6', '#eedbc8'],
+  bTall: ['#f3e6dc', '#ede0d8', '#f6ebe2', '#e8dcd6'],
+  bLit: ['#f7e8d6', '#f2e1cd', '#f1e7e0'], litMix: 0, windows: 0, roof: '#efe0cf',
   labelInk: '#5a4330', labelHalo: '#fbeedd', districtInk: '#7b5a3e', waterInk: '#3b6585', streetInk: '#6f5a46',
   sky: '#e8a97f', horizon: '#ffd6a0', fog: '#f4d4b0',
   skyHorizonBlend: 0.75, horizonFogBlend: 0.7, fogGroundBlend: 0.4, atmosphereBlend: 0.8,
-  lightColor: '#ffe3c2', lightIntensity: 0.6,
+  lightColor: '#ffe4c4', lightIntensity: 0.55,
   snow: '#f9eadc',
   accent: '#e0663a', ink: '#2b211a', inkMuted: '#6d5c4d', panel: 'rgba(255,248,238,0.82)', panelBorder: 'rgba(80,50,20,0.12)',
 };
@@ -87,7 +91,7 @@ const DUSK: Palette = {
   bLow: ['#575b78', '#535773', '#5b5f7e', '#50546f'],
   bMid: ['#5a5f7d', '#555a79', '#5f6483', '#525775'],
   bTall: ['#606a92', '#5a648c', '#66709a', '#57618a'],
-  bLit: ['#b08060', '#c09068', '#8aa0d0'], litMix: 0.35,
+  bLit: ['#b08060', '#c09068', '#8aa0d0'], litMix: 0.35, windows: 0.45, roof: '#4c5170',
   labelInk: '#e8e4f2', labelHalo: '#2c3048', districtInk: '#d9cde8', waterInk: '#a7c0ec', streetInk: '#c9c4da',
   sky: '#2e3768', horizon: '#d48a7c', fog: '#6a5f86',
   skyHorizonBlend: 0.8, horizonFogBlend: 0.75, fogGroundBlend: 0.45, atmosphereBlend: 0.8,
@@ -106,7 +110,7 @@ const NIGHT: Palette = {
   bLow: ['#202634', '#232a38', '#1e2431', '#262d3c'],
   bMid: ['#222937', '#262d3c', '#202633', '#29303f'],
   bTall: ['#283247', '#2c374d', '#252e42', '#303c54'],
-  bLit: ['#7a5534', '#946a3e', '#3e5f8e'], litMix: 0.75,
+  bLit: ['#7a5534', '#946a3e', '#3e5f8e'], litMix: 0.75, windows: 1, roof: '#131824',
   labelInk: '#d8dbe6', labelHalo: '#0b0f19', districtInk: '#c3b59f', waterInk: '#6f9fd0', streetInk: '#a9a294',
   sky: '#070b16', horizon: '#1c2846', fog: '#121a2e',
   skyHorizonBlend: 0.7, horizonFogBlend: 0.7, fogGroundBlend: 0.5, atmosphereBlend: 0.6,
@@ -216,7 +220,7 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
     p.fog = mix(p.fog, day > 0.3 ? '#c6ccd1' : mix('#1c222e', '#868c96', day), 0.7 * oc);
     p.lightColor = mix(p.lightColor, '#dfe5ec', 0.8 * oc);
     p.lightIntensity *= 1 - 0.45 * oc;
-    p.labelHalo = desaturate(p.labelHalo, 0.5 * oc);
+    p.labelHalo = mix(desaturate(p.labelHalo, 0.5 * oc), p.land, 0.4 * oc);
   }
   // Rain / wetness: darker, more saturated ground; roads darker and glossier; water with more contrast.
   if (wet > 0) {
@@ -224,7 +228,7 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
     map(darker, groundKeys);
     map((c) => scale(c, 1 - 0.22 * wet * day), ['roadMajor', 'roadSecondary', 'roadMinor', 'roadPath', 'roadMotor']);
     map((c) => scale(c, 1 - 0.1 * wet), bKeys);
-    p.water = scale(p.water, 1 - 0.2 * wet);
+    p.water = mix(scale(p.water, 1 - 0.25 * wet), day > 0.3 ? '#3f7397' : '#0a2440', 0.35 * wet);
     p.waterEdge = mix(p.waterEdge, '#e8f4ff', 0.35 * wet);
     // wet asphalt reflects street lights: stronger glow at night
     p.glowOpacity = Math.min(0.9, p.glowOpacity * (1 + 0.5 * wet));
@@ -257,7 +261,7 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
   if (storm) {
     p.sky = mix(p.sky, '#2b313c', 0.75);
     p.horizon = mix(p.horizon, '#5f6773', 0.6);
-    map((c) => scale(c, 0.85), [...groundKeys, ...bKeys, 'water']);
+    map((c) => mix(scale(c, 0.78), '#2f4652', 0.08), [...groundKeys, ...bKeys, ...roadKeys, 'water']);
     p.lightIntensity *= 0.7;
   }
   return p;

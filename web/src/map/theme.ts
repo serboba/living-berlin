@@ -34,8 +34,10 @@ export function themeFor(date: Date = new Date(), weather: Weather = CLEAR): The
   const key = `${Math.floor(date.getTime() / 30000)}|${JSON.stringify(weather)}`;
   if (cache.key === key && cache.theme) return cache.theme;
   const sun = sunPosition(date);
-  const { palette: base, mode } = sunPalette(sun.altitude);
-  const daylight = Math.max(0, Math.min(1, (sun.altitude + 8) / 16));
+  // Quantise to 0.25° so the minute tick re-styles the map only when the light visibly changes.
+  const alt = Math.round(sun.altitude * 4) / 4;
+  const { palette: base, mode } = sunPalette(alt);
+  const daylight = Math.max(0, Math.min(1, (alt + 8) / 16));
   const p = applyWeather(base, weather, daylight);
   const theme: Theme = {
     mode, isDark: mode === 'dusk' || mode === 'night', sun, daylight, weather,

@@ -3,7 +3,7 @@ import { createHarness } from './harness.ts';
 import { createTransitLayer } from '../src/layers/transit.ts';
 import type { Selection } from '../src/core/types.ts';
 
-const transit = createTransitLayer();
+const transit = createTransitLayer({ network: new URLSearchParams(location.search).get('lines') !== '0' });
 const { map, overlay } = createHarness([transit]);
 const info = document.getElementById('info')!;
 let selection: Selection | null = null;
@@ -32,11 +32,12 @@ follow = params.get('follow') === '1';
 if (want) {
   const tryPick = () => {
     const c = map.getCenter();
-    const canvas = map.getCanvas();
     let best: { sel: Selection; d: number } | null = null;
-    for (const p of overlay.pickMultipleObjects({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2, radius: 400, depth: 400, layerIds: ['transit-vehicles'] }) ?? []) {
-      const s = transit.select?.(p);
-      if (!s || !s.title.startsWith(want)) continue;
+    // walk the controller's vehicles through select() with synthetic picks (dev only)
+    for (let i = 0; i < 4000; i++) {
+      const s = transit.select?.({ layer: { id: 'transit-vehicles' }, index: i } as any);
+      if (!s) break;
+      if (!s.title.startsWith(want)) continue;
       const pos = s.position();
       if (!pos) continue;
       const d = Math.hypot(pos[0] - c.lng, pos[1] - c.lat);

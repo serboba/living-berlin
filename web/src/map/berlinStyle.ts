@@ -3,6 +3,7 @@ import type maplibregl from 'maplibre-gl';
 import type { StyleSpecification, LightSpecification, SkySpecification, LayerSpecification } from 'maplibre-gl';
 import { buildLayers, SRC } from './layers.ts';
 import type { Theme } from './theme.ts';
+import { ensureWindowImages } from './windows.ts';
 
 export const STYLE_NAME = 'living-berlin';
 
@@ -60,7 +61,14 @@ export function applyBerlinTheme(map: maplibregl.Map, t: Theme): void {
     seen!.set(key, j);
     fn();
   };
-  for (const layer of buildLayers(t.palette) as (LayerSpecification & { paint?: Record<string, unknown>; layout?: Record<string, unknown> })[]) {
+  const windows = t.palette.windows > 0.5;
+  if (windows) ensureWindowImages(map);
+  set('windows', windows, () => {
+    if (windows) return; // the pattern itself is set by the loop below
+    map.setPaintProperty('building-3d', 'fill-extrusion-pattern', undefined);
+    seen!.delete('building-3d|fill-extrusion-pattern');
+  });
+  for (const layer of buildLayers(t.palette, windows) as (LayerSpecification & { paint?: Record<string, unknown>; layout?: Record<string, unknown> })[]) {
     if (!map.getLayer(layer.id)) continue;
     for (const [prop, value] of Object.entries(layer.paint ?? {})) {
       set(`${layer.id}|${prop}`, value, () => map.setPaintProperty(layer.id, prop, value, { validate: false }));
