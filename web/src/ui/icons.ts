@@ -27,6 +27,11 @@ const P: Record<string, string> = {
   'views': '<path d="M3.5 8.5V6a2 2 0 0 1 2-2h2.5M16 4h2.5a2 2 0 0 1 2 2v2.5M20.5 15.5V18a2 2 0 0 1-2 2H16M8 20H5.5a2 2 0 0 1-2-2v-2.5"/><circle cx="12" cy="12" r="3"/>',
   'layers': '<path d="M12 3.5l8.5 4.5L12 12.5 3.5 8z"/><path d="M3.5 12L12 16.5 20.5 12M3.5 16L12 20.5 20.5 16"/>',
   'info': '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.01" stroke-width="2"/>',
+  'pin': '<path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11V12.5L10 9z"/><path d="M12 14v6.5"/>',
+  'g-move': '<rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 11h12M9 16.5l-2 4M15 16.5l2 4M9.5 7h5"/><circle cx="9" cy="13.8" r=".6" fill="currentColor"/><circle cx="15" cy="13.8" r=".6" fill="currentColor"/>',
+  'g-city': '<path d="M3.5 20.5h17M5.5 20.5V9.5l5-3v14M10.5 20.5V4l6 3.5v13M16.5 11.5l3 1.5v7.5"/><path d="M7.5 12h1M7.5 15h1M13 9h1.5M13 12h1.5M13 15h1.5"/>',
+  'g-nature': '<path d="M12 20.5V11"/><path d="M12 14c-4.5 0-7-3-7-7.5 4.5 0 7 2.5 7 7.5zM12 11.5c0-4 2.3-6.5 7-6.5 0 4.2-2.5 6.5-7 6.5z"/>',
+  'g-sky': '<path d="M7 18.5h10.2a4 4 0 0 0 .5-7.97A5.6 5.6 0 0 0 6.9 9.4 4.6 4.6 0 0 0 7 18.5z"/><path d="M15 3.5l1 2 2 .3-1.5 1.4.4 2-1.9-1-1.9 1 .4-2L12 5.8l2-.3z"/>',
   'keyboard': '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M6.5 10h.01M9.5 10h.01M12.5 10h.01M15.5 10h.01M17.5 10h.01M8 14h8" stroke-width="1.8"/>',
 };
 

@@ -1,11 +1,14 @@
-// Layer dock: one row per LayerController with switch, live status, summary and legend.
+// Layer dock: quick filter chips, collapsible sections per group, compact layer cards that expand
+// to show status, stats (pinnable to the stat strip) and legend.
 import { h, setText, ago } from './dom.ts';
 import { icon } from './icons.ts';
-import { LAYER_HUE } from './stats.ts';
+import { GROUPS, groupOf, hueOf, isPinned, onPinsChange, pinKey, togglePin, type Group } from './layerinfo.ts';
 import type { LayerController, LayerMeta } from '../core/types.ts';
 
 type Status = 'live' | 'stale' | 'error' | 'waiting';
 const STATUS_TEXT: Record<Status, string> = { live: 'Live', stale: 'Stale', error: 'Offline', waiting: 'Waiting' };
+const GROUP_ICON: Record<Group, string> = { Move: 'g-move', City: 'g-city', Nature: 'g-nature', Sky: 'g-sky' };
+const FILTER_KEY = 'lb-hud-filter';
 
 function status(m: LayerMeta): Status {
   if (m.error && m.updated == null) return 'error';
@@ -14,83 +17,187 @@ function status(m: LayerMeta): Status {
   return 'live';
 }
 
-function layerRow(c: LayerController, onToggle: () => void) {
-  const id = `lb-layer-${c.id}`;
+function shortAgo(ms: number | null, now: number): string {
+  if (ms == null) return '';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 172800) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86400)} d`;
+}
+
+const fmt = (v: number | string) => (typeof v === 'number' ? v.toLocaleString('en-US') : v);
+
+function layerCard(c: LayerController, onToggle: () => void) {
+  const id = `lb-layer-${c.id.replace(/[^a-z0-9_-]/gi, '_')}`;
   const sw = h('button', { class: 'lb-switch', role: 'switch', type: 'button', 'aria-checked': String(c.visible), 'aria-labelledby': `${id}-name` }, h('i'));
-  const pill = h('span', { class: 'lb-status' }, h('i', { class: 'lb-dot' }), h('span', { class: 'lb-status-text' }));
-  const updated = h('span', { class: 'lb-updated' });
+  const dot = h('i', { class: 'lb-dot' });
+  const age = h('span', { class: 'lb-age' });
+  const expand = h('button', { class: 'lb-expand', type: 'button', 'aria-expanded': 'false', 'aria-controls': `${id}-more`, 'aria-label': `Details for ${c.label}` }, icon('chevron', 'lb-ic lb-ic--chev'));
   const summary = h('p', { class: 'lb-summary' });
-  const legendList = h('ul', { class: 'lb-legend', id: `${id}-legend` });
-  const legendWrap = h('div', { class: 'lb-legend-wrap' }, legendList);
-  const legendBtn = h('button', { class: 'lb-legend-btn', type: 'button', 'aria-expanded': String(c.id === 'transit'), 'aria-controls': `${id}-legend` },
-    h('span', { text: 'Legend' }), icon('chevron', 'lb-ic lb-ic--chev'));
-  const row = h('article', { class: 'lb-layer', id, style: `--hue:${LAYER_HUE[c.id] ?? '#fff'}` },
+  const statusLine = h('p', { class: 'lb-status-line' }, h('span', { class: 'lb-status-text' }), h('span', { class: 'lb-updated' }));
+  const statList = h('ul', { class: 'lb-statlist', 'aria-label': 'Figures' });
+  const legendList = h('ul', { class: 'lb-legend' });
+  const more = h('div', { class: 'lb-more', id: `${id}-more` }, h('div', { class: 'lb-more-inner' }, statusLine, statList, legendList));
+  const card = h('article', { class: 'lb-layer', id },
     h('div', { class: 'lb-layer-head' },
       sw,
-      h('h3', { id: `${id}-name`, class: 'lb-layer-name', text: c.label }),
-      pill,
-    ),
-    h('div', { class: 'lb-layer-body' }, summary, h('div', { class: 'lb-layer-foot' }, updated, legendBtn)),
-    legendWrap,
+      h('div', { class: 'lb-layer-text' },
+        h('h3', { class: 'lb-layer-name', id: `${id}-name` }, h('span', { text: c.label }), h('span', { class: 'lb-layer-status' }, dot, age)),
+        summary),
+      expand),
+    more,
   );
-  row.classList.toggle('legend-open', c.id === 'transit');
+  card.style.setProperty('--hue', hueOf(c));
 
   sw.addEventListener('click', () => { c.setVisible(!c.visible); onToggle(); });
-  legendBtn.addEventListener('click', () => {
-    const open = !row.classList.contains('legend-open');
-    row.classList.toggle('legend-open', open);
-    legendBtn.setAttribute('aria-expanded', String(open));
-  });
+  const setOpen = (open: boolean) => { card.classList.toggle('is-open', open); expand.setAttribute('aria-expanded', String(open)); };
+  expand.addEventListener('click', () => setOpen(!card.classList.contains('is-open')));
 
   let legendKey = '';
+  let statKey = '';
+  const statRows = new Map<string, { value: HTMLElement; pin: HTMLButtonElement }>();
+  const renderStats = (stats: [string, number | string][]) => {
+    const key = stats.map(([l]) => l).join('|');
+    if (key !== statKey) {
+      statKey = key;
+      statRows.clear();
+      statList.replaceChildren(...stats.map(([label]) => {
+        const k = pinKey(c.id, label);
+        const value = h('span', { class: 'lb-statlist-v' });
+        const pin = h('button', { class: 'lb-pin', type: 'button', 'aria-label': `Pin ${label} to the top bar`, title: 'Pin to the top bar', onclick: () => togglePin(k) }, icon('pin'));
+        statRows.set(label, { value, pin });
+        return h('li', {}, h('span', { class: 'lb-statlist-k', text: label }), value, pin);
+      }));
+    }
+    for (const [label, v] of stats) {
+      const r = statRows.get(label)!;
+      setText(r.value, String(fmt(v)));
+      const on = isPinned(pinKey(c.id, label));
+      r.pin.setAttribute('aria-pressed', String(on));
+      r.pin.title = on ? 'Unpin from the top bar' : 'Pin to the top bar';
+    }
+    statList.hidden = stats.length === 0;
+  };
+
   const update = (now: number) => {
     const m = c.meta();
     const s = status(m);
-    row.dataset.status = s;
-    row.classList.toggle('is-off', !c.visible);
+    card.dataset.status = s;
+    card.classList.toggle('is-off', !c.visible);
     sw.setAttribute('aria-checked', String(c.visible));
-    setText(pill.lastChild as Element, STATUS_TEXT[s]);
-    pill.title = m.error ? String(m.error) : '';
-    setText(updated, s === 'error' ? 'Feed unreachable, retrying' : ago(m.updated, now));
-    setText(summary, m.summary || '');
+    dot.title = m.error ? `${STATUS_TEXT[s]}: ${m.error}` : STATUS_TEXT[s];
+    setText(age, s === 'error' ? 'offline' : s === 'waiting' ? '' : shortAgo(m.updated, now));
+    setText(summary, m.summary || (s === 'waiting' ? 'Waiting for the first update' : ''));
+    summary.title = m.summary || '';
+    setText(statusLine.firstChild as Element, STATUS_TEXT[s]);
+    setText(statusLine.lastChild as Element, s === 'error' ? (m.error ? String(m.error) : 'Feed unreachable, retrying') : ago(m.updated, now));
+    renderStats(Object.entries(m.stats ?? {}));
     const legend = m.legend ?? [];
     const key = JSON.stringify(legend);
     if (key !== legendKey) {
       legendKey = key;
       legendList.replaceChildren(...legend.map((l) => {
-        const sw = h('i', { class: 'lb-swatch' });
-        sw.style.background = l.color;
-        return h('li', {}, sw, h('span', { class: 'lb-legend-label', text: l.label }), l.count == null ? null : h('span', { class: 'lb-legend-count', text: l.count.toLocaleString('en-US') }));
+        const swatch = h('i', { class: 'lb-swatch' });
+        swatch.style.background = l.color;
+        return h('li', {}, swatch, h('span', { class: 'lb-legend-label', text: l.label }), l.count == null ? null : h('span', { class: 'lb-legend-count', text: l.count.toLocaleString('en-US') }));
       }));
-      legendBtn.hidden = legend.length === 0;
+      legendList.hidden = legend.length === 0;
     }
   };
-  return { row, update };
+  return { c, card, update };
+}
+
+function section(group: Group, cards: ReturnType<typeof layerCard>[], onToggle: () => void) {
+  const gid = `lb-sec-${group.toLowerCase()}`;
+  const count = h('span', { class: 'lb-sec-count' });
+  const head = h('button', { class: 'lb-sec-head', type: 'button', 'aria-expanded': 'true', 'aria-controls': `${gid}-body` },
+    icon(GROUP_ICON[group], 'lb-ic lb-ic--group'), h('span', { class: 'lb-sec-name', text: group }), count, icon('chevron', 'lb-ic lb-ic--chev'));
+  const all = h('button', { class: 'lb-switch lb-switch--mini', role: 'switch', type: 'button', 'aria-label': `All ${group} layers` }, h('i'));
+  const body = h('div', { class: 'lb-sec-body', id: `${gid}-body` }, ...cards.map((x) => x.card));
+  const el = h('section', { class: 'lb-sec', id: gid, 'data-group': group }, h('div', { class: 'lb-sec-bar' }, head, all), body);
+  head.addEventListener('click', () => {
+    const open = el.classList.toggle('is-closed') === false;
+    head.setAttribute('aria-expanded', String(open));
+  });
+  all.addEventListener('click', () => {
+    const on = !cards.every((x) => x.c.visible);
+    cards.forEach((x) => { if (x.c.visible !== on) x.c.setVisible(on); });
+    onToggle();
+  });
+  const update = () => {
+    const n = cards.filter((x) => x.c.visible).length;
+    setText(count, `${n} of ${cards.length} on`);
+    all.setAttribute('aria-checked', n === 0 ? 'false' : n === cards.length ? 'true' : 'mixed');
+    return n;
+  };
+  return { el, group, update, cards };
 }
 
 export function createDock(controllers: LayerController[], opts: { onToggle: () => void; onCredits: () => void; onShortcuts: () => void }) {
-  const rows = controllers.map((c) => layerRow(c, opts.onToggle));
-  const handle = h('button', { class: 'lb-dock-handle', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'lb-dock-rows', title: 'Show or hide layers (L)' },
+  const cards = controllers.map((c) => layerCard(c, opts.onToggle));
+  const sections = GROUPS.map((g) => section(g, cards.filter((x) => groupOf(x.c) === g), opts.onToggle)).filter((s) => s.cards.length > 0);
+
+  const handle = h('button', { class: 'lb-dock-handle', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'lb-dock-inner', title: 'Show or hide layers (L)' },
     icon('layers'), h('span', { class: 'lb-dock-title', text: 'Layers' }), h('span', { class: 'lb-dock-count' }), icon('chevron', 'lb-ic lb-ic--chev'));
   const count = handle.querySelector<HTMLElement>('.lb-dock-count')!;
-  const body = h('div', { class: 'lb-dock-rows', id: 'lb-dock-rows' }, ...rows.map((r) => r.row));
+
+  // Quick filter chips: All + one per group present.
+  let filter: Group | 'All' = (() => { try { const v = localStorage.getItem(FILTER_KEY); return (GROUPS as string[]).includes(v ?? '') ? (v as Group) : 'All'; } catch { return 'All'; } })();
+  const chipCounts = new Map<string, HTMLElement>();
+  const chips = (['All', ...sections.map((s) => s.group)] as (Group | 'All')[]).map((g) => {
+    const n = h('span', { class: 'lb-chip-n' });
+    chipCounts.set(g, n);
+    return h('button', { class: 'lb-chip', type: 'button', 'data-group': g, 'aria-pressed': 'false', onclick: () => setFilter(g) }, h('span', { text: g }), n);
+  });
+  const chipRow = h('div', { class: 'lb-chips', role: 'group', 'aria-label': 'Filter layers by theme' }, ...chips);
+  const setFilter = (g: Group | 'All') => {
+    filter = sections.some((s) => s.group === g) ? g : 'All';
+    try { localStorage.setItem(FILTER_KEY, filter); } catch { /* ignore */ }
+    chips.forEach((ch) => ch.setAttribute('aria-pressed', String(ch.dataset.group === filter)));
+    sections.forEach((s) => { s.el.hidden = filter !== 'All' && s.group !== filter; });
+    scroller.scrollTop = 0;
+    edges();
+  };
+
+  const scroller = h('div', { class: 'lb-dock-rows', id: 'lb-dock-rows' }, ...sections.map((s) => s.el));
+  const edges = () => {
+    const top = scroller.scrollTop > 2;
+    const bottom = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2;
+    scroller.classList.toggle('fade-top', top);
+    scroller.classList.toggle('fade-bottom', bottom);
+  };
+  scroller.addEventListener('scroll', edges, { passive: true });
+  new ResizeObserver(edges).observe(scroller);
+
   const foot = h('div', { class: 'lb-dock-foot' },
     h('button', { class: 'lb-textbtn', type: 'button', onclick: opts.onCredits }, icon('info'), 'Data & credits'),
     h('button', { class: 'lb-textbtn lb-textbtn--quiet', type: 'button', onclick: opts.onShortcuts, 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)' }, icon('keyboard'), h('kbd', { text: '?' })),
   );
-  const el = h('nav', { class: 'lb-dock lb-glass', 'aria-label': 'Map layers' }, handle, h('div', { class: 'lb-dock-inner' }, body, foot));
+  const el = h('nav', { class: 'lb-dock lb-glass', 'aria-label': 'Map layers' },
+    handle, h('div', { class: 'lb-dock-inner', id: 'lb-dock-inner' }, chipRow, scroller, foot));
 
   const setOpen = (open: boolean) => {
     el.classList.toggle('is-collapsed', !open);
     handle.setAttribute('aria-expanded', String(open));
+    if (open) requestAnimationFrame(edges);
   };
   handle.addEventListener('click', () => setOpen(el.classList.contains('is-collapsed')));
   if (window.matchMedia('(max-width: 699px)').matches) setOpen(false);
+  onPinsChange(() => update());
 
   const update = (now = Date.now()) => {
-    rows.forEach((r) => r.update(now));
-    setText(count, `${controllers.filter((c) => c.visible).length}/${controllers.length}`);
+    cards.forEach((r) => r.update(now));
+    let total = 0;
+    for (const s of sections) {
+      const n = s.update();
+      total += n;
+      setText(chipCounts.get(s.group)!, String(n));
+    }
+    setText(chipCounts.get('All')!, String(total));
+    setText(count, `${total} of ${controllers.length} on`);
   };
+  setFilter(filter);
   update();
   return { el, update, toggle: () => setOpen(el.classList.contains('is-collapsed')), setOpen };
 }

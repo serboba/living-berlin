@@ -82,7 +82,33 @@ const radar: LayerController = {
 // ---------- UI MOCK: weather ----------
 const weather: WeatherNow = { t: new Date().toISOString(), temperature: 3.4, condition: 'dry', icon: state === 'night' ? 'partly-cloudy-night' : 'partly-cloudy-day', cloudCover: 62, windSpeed: 14, windDirection: 250, precipitation: 0, station: 'Berlin-Tempelhof' };
 
-const controllers = [transit, bikes, radar];
+// ---------- UI MOCK: plug-in feeds (groups/colours as the feeds would declare them) ----------
+type MockFeed = [id: string, label: string, group: LayerController['group'] | undefined, color: string | undefined, visible: boolean, summary: string, stats: Record<string, number | string>, legend?: LayerMeta['legend'], mode?: 'stale' | 'error' | 'waiting'];
+const FEEDS: MockFeed[] = [
+  ['atmosphere', 'Sky & weather', undefined, undefined, true, 'Overcast, 62% cloud, sunset 15:53', { Clouds: '62%' }],
+  ['food', 'Food open now', 'City', '#ff9f6e', true, '1,284 places open, 212 closing within the hour', { 'Open now': 1284 }, [{ color: '#ff9f6e', label: 'Restaurant', count: 802 }, { color: '#f6e05e', label: 'Café', count: 311 }, { color: '#fc8181', label: 'Imbiss', count: 171 }]],
+  ['markets', 'Christmas markets', 'City', '#f6c453', true, '64 markets, 58 open today', { 'Markets open': 58 }],
+  ['landmarks', 'Landmarks', 'City', undefined, false, '120 sights with opening hours', { Sights: 120 }],
+  ['roadworks', 'Roadworks', 'City', '#f6ad55', false, '412 sites, 37 with full closures', { Roadworks: 412 }, undefined, 'stale'],
+  ['power', 'Power grid', 'City', '#ffd166', false, '', {}, undefined, 'waiting'],
+  ['scooters', 'E-scooters', 'Move', '#9be15d', false, '11,930 scooters from 4 operators', { Scooters: 11930 }],
+  ['aircraft', 'Aircraft', 'Sky', '#d6bcfa', true, '23 aircraft within 40 km, 4 landing at BER', { Aircraft: 23 }],
+  ['iss', 'Space & ISS', 'Sky', undefined, false, 'ISS passes over Berlin at 17:42 tonight', { 'Next ISS pass': '17:42' }],
+  ['warnings', 'Weather warnings', 'Sky', '#fc8181', true, 'No warnings for Berlin', { Warnings: 0 }],
+  ['rivers', 'Rivers', 'Nature', '#4fd1c5', true, 'Spree at Mühlendamm 3.21 m, steady', { 'Spree level': '3.21 m' }],
+  ['air', 'Air quality', 'Nature', '#68d391', false, 'Good: PM2.5 8 µg/m³ citywide', { 'Air quality': 'Good' }],
+  ['trees', 'Street trees', 'Nature', undefined, false, '', {}, undefined, 'error'],
+];
+const feeds: LayerController[] = FEEDS.map(([id, label, group, color, visible, summary, stats, legend, mode]) => ({
+  id, label, group, color, visible,
+  start() {}, setVisible(v) { this.visible = v; }, deckLayers: () => [],
+  meta: () => ({
+    updated: mode === 'waiting' || mode === 'error' ? null : Date.now() - (mode === 'stale' ? 22 * 60_000 : 30_000 + (id.length * 9_000)),
+    stale: mode === 'stale', error: mode === 'error' ? 'HTTP 502 from gdi.berlin.de' : null, summary, stats, legend,
+  }),
+}));
+
+const controllers = [transit, bikes, radar, ...feeds];
 const { map, overlay } = createHarness(controllers);
 const hud = mountHud({
   map, controllers, radar: radarTl,

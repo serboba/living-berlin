@@ -23,6 +23,7 @@
   "homepage": "https://github.com/serboba/berlin-experimental#readme",
   "dependencies": {
     "gtfs-realtime-bindings": "^2.2.0",
+    "opening_hours": "^3.16.0",
     "tsx": "^4.23.16",
     "unzipper": "^0.12.5"
   },

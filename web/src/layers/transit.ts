@@ -343,8 +343,9 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       // U-Bahn trains run underground: lighter, translucent bodies that glow in their line colour
       const body = under ? mix(base, [255, 255, 255], 0.2) : base;
       bodyCol.set([body[0], body[1], body[2], under ? 200 : 255], i * 4);
-      ghostCol.set([body[0], body[1], body[2], 70], i * 4);
       const sel = v.key === selectedKey;
+      // the selected vehicle stays clearly visible through buildings and from inside tunnels
+      ghostCol.set([body[0], body[1], body[2], sel ? 230 : 70], i * 4);
       // U-Bahn: the plate glows in the line colour through the translucent body unless the train is late
       const late = v.delay !== null && v.delay >= 120;
       const halo = sel ? [255, 255, 255] as RGB : under && !late ? mix(base, [255, 255, 255], 0.5) : delayRGB(v.delay);

@@ -1,8 +1,8 @@
 // Stat strip: big counters that roll smoothly to each new value.
 import { h, reducedMotion, setText } from './dom.ts';
+import { icon } from './icons.ts';
 import type { LayerController } from '../core/types.ts';
-
-export const LAYER_HUE: Record<string, string> = { transit: '#7ea6ff', bikes: '#5fe0b3', radar: '#9fd0ff' };
+import { hueOf, pinKey, pinned, onPinsChange, togglePin } from './layerinfo.ts';
 
 class Counter {
   readonly el = h('span', { class: 'lb-stat-num' });
@@ -58,36 +58,63 @@ function parseStat(v: number | string): { value: number; suffix: string; decimal
   return { value: parseFloat(num), suffix: m[2] ?? '', decimals: num.includes('.') ? num.split('.')[1].length : 0 };
 }
 
+interface Pick { key: string; c: LayerController; label: string; value: number | string; pin: boolean }
+
+/** Up to `max` tiles: pinned first, then transit's headline pair, bikes, then visible layers' first stat. */
+function choose(controllers: LayerController[], max: number): Pick[] {
+  const out: Pick[] = [];
+  const have = new Set<string>();
+  const statsOf = new Map(controllers.map((c) => [c, Object.entries(c.meta().stats ?? {})] as const));
+  const add = (c: LayerController, label: string, value: number | string, pin = false) => {
+    const key = pinKey(c.id, label);
+    if (out.length >= max || have.has(key)) return;
+    have.add(key);
+    out.push({ key, c, label, value, pin });
+  };
+  for (const k of pinned()) {
+    const c = controllers.find((x) => k.startsWith(`${x.id}:`));
+    const entry = c && statsOf.get(c)!.find(([l]) => pinKey(c.id, l) === k);
+    if (c && entry) add(c, entry[0], entry[1], true);
+  }
+  const byId = (id: string) => controllers.find((c) => c.id === id);
+  const transit = byId('transit');
+  const bikes = byId('bikes');
+  if (transit) statsOf.get(transit)!.slice(0, 2).forEach(([l, v]) => add(transit, l, v));
+  if (bikes) statsOf.get(bikes)!.slice(0, 1).forEach(([l, v]) => add(bikes, l, v));
+  const rest = controllers.filter((c) => c !== transit && c !== bikes);
+  for (const c of rest.filter((c) => c.visible)) { const f = statsOf.get(c)![0]; if (f) add(c, f[0], f[1]); }
+  return out;
+}
+
 export function createStats(controllers: LayerController[], max = 5) {
   const el = h('section', { class: 'lb-stats lb-glass', 'aria-label': 'Live figures' });
-  const tiles = new Map<string, { tile: HTMLElement; counter: Counter; label: HTMLElement }>();
+  const tiles = new Map<string, { tile: HTMLElement; counter: Counter }>();
+  let order = '';
 
   const update = () => {
+    const picks = choose(controllers, max);
     const seen = new Set<string>();
-    let n = 0;
-    for (const c of controllers) {
-      const stats = c.meta().stats ?? {};
-      for (const [label, value] of Object.entries(stats)) {
-        if (n >= max) break;
-        const key = `${c.id}:${label}`;
-        seen.add(key);
-        n++;
-        let t = tiles.get(key);
-        if (!t) {
-          const counter = new Counter();
-          const lab = h('span', { class: 'lb-stat-label', text: label });
-          const tile = h('div', { class: 'lb-stat', style: `--hue:${LAYER_HUE[c.id] ?? '#fff'}`, title: c.label }, counter.el, lab);
-          t = { tile, counter, label: lab };
-          tiles.set(key, t);
-          el.append(tile);
-        }
-        t.counter.set(value);
-        t.tile.classList.toggle('is-off', !c.visible);
+    for (const p of picks) {
+      seen.add(p.key);
+      let t = tiles.get(p.key);
+      if (!t) {
+        const counter = new Counter();
+        const unpin = h('button', { class: 'lb-stat-unpin', type: 'button', 'aria-label': `Unpin ${p.label}`, title: 'Unpin', onclick: () => togglePin(p.key) }, icon('pin'));
+        const tile = h('div', { class: 'lb-stat', title: p.c.label }, counter.el, h('span', { class: 'lb-stat-label', text: p.label }), unpin);
+        t = { tile, counter };
+        tiles.set(p.key, t);
       }
+      t.tile.style.setProperty('--hue', hueOf(p.c));
+      t.tile.classList.toggle('is-pinned', p.pin);
+      t.tile.classList.toggle('is-off', !p.c.visible);
+      t.counter.set(p.value);
     }
     for (const [k, t] of tiles) if (!seen.has(k)) { t.tile.remove(); tiles.delete(k); }
-    el.hidden = tiles.size === 0;
+    const next = picks.map((p) => p.key).join('|');
+    if (next !== order) { order = next; el.replaceChildren(...picks.map((p) => tiles.get(p.key)!.tile)); }
+    el.hidden = picks.length === 0;
   };
+  onPinsChange(update);
   update();
   return { el, update };
 }

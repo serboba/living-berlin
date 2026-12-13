@@ -50,7 +50,7 @@ export class PrecipOverlay {
     this.flash = document.createElement('div');
     this.flash.className = 'atmo-lightning';
     Object.assign(this.flash.style, {
-      position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '1', opacity: '0', mixBlendMode: 'screen',
+      position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '1', opacity: '0',
       background: 'radial-gradient(ellipse 90% 70% at 50% 8%, rgba(232,238,255,0.95), rgba(190,205,255,0.45) 45%, rgba(120,140,200,0.12) 80%)',
     });
     // Insert right after the map canvas container so the HUD and map controls stay on top.
