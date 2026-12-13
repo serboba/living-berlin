@@ -32,6 +32,8 @@ export interface Palette {
   windows: number;
   /** Roof colour while the windows pattern is on. */
   roof: string;
+  /** Contact shadow (ambient occlusion) around building footprints. */
+  ao: string; aoOpacity: number;
   // labels
   labelInk: string; labelHalo: string; districtInk: string; waterInk: string; streetInk: string;
   // sky + light
@@ -50,14 +52,16 @@ const DAY: Palette = {
   roadMotor: '#fff1d2', roadMajor: '#ffffff', roadSecondary: '#fdfcf9', roadMinor: '#f8f6f1', roadPath: '#f2eee6',
   casing: '#d3cabb', casingMotor: '#d9b582',
   glow: '#ffffff', glowOpacity: 0, rail: '#a9a39a', railOpacity: 0.55,
-  bLow: ['#fbf8f3', '#f6f1ea', '#faf6ef', '#f2ede6'],
-  bMid: ['#f7f5f1', '#f1efeb', '#f9f6f1', '#eeebe7'],
-  bTall: ['#eef3f8', '#e6eef6', '#f3f6fa', '#e2eaf3'],
-  bLit: ['#fbf8f3', '#f6f1ea', '#eef3f8'], litMix: 0, windows: 0, roof: '#f2efe9',
+  // Berlin plaster and sandstone: cream, sand, pale rose, stone grey; towers cool glass-and-steel
+  bLow: ['#f8eddc', '#f1e4d2', '#f6e6dc', '#ece8e0'],
+  bMid: ['#f4e9d8', '#ebe7e0', '#f3e3d2', '#e5e8ea'],
+  bTall: ['#e5edf5', '#dae4ee', '#eff2f5', '#d6e0ea'],
+  bLit: ['#f8eddc', '#f1e4d2', '#e5edf5'], litMix: 0, windows: 0, roof: '#f2efe9',
+  ao: '#4a4238', aoOpacity: 0.3,
   labelInk: '#4a4540', labelHalo: '#fbf8f2', districtInk: '#6b5f52', waterInk: '#2f6d91', streetInk: '#6a645c',
   sky: '#86bfe8', horizon: '#e9f1f5', fog: '#e9eef0',
   skyHorizonBlend: 0.6, horizonFogBlend: 0.6, fogGroundBlend: 0.35, atmosphereBlend: 0.7,
-  lightColor: '#fffbf2', lightIntensity: 0.6,
+  lightColor: '#fff7ea', lightIntensity: 0.64,
   snow: '#f3f6f9',
   accent: '#e0663a', ink: '#1f2328', inkMuted: '#5d646c', panel: 'rgba(255,253,249,0.82)', panelBorder: 'rgba(40,40,40,0.10)',
 };
@@ -73,6 +77,7 @@ const GOLDEN: Palette = {
   bMid: ['#f7e5d2', '#f1dfcc', '#f9e8d6', '#eedbc8'],
   bTall: ['#f3e6dc', '#ede0d8', '#f6ebe2', '#e8dcd6'],
   bLit: ['#f7e8d6', '#f2e1cd', '#f1e7e0'], litMix: 0, windows: 0, roof: '#efe0cf',
+  ao: '#4a3426', aoOpacity: 0.3,
   labelInk: '#5a4330', labelHalo: '#fbeedd', districtInk: '#7b5a3e', waterInk: '#3b6585', streetInk: '#6f5a46',
   sky: '#e8a97f', horizon: '#ffd6a0', fog: '#f4d4b0',
   skyHorizonBlend: 0.75, horizonFogBlend: 0.7, fogGroundBlend: 0.4, atmosphereBlend: 0.8,
@@ -91,7 +96,8 @@ const DUSK: Palette = {
   bLow: ['#575b78', '#535773', '#5b5f7e', '#50546f'],
   bMid: ['#5a5f7d', '#555a79', '#5f6483', '#525775'],
   bTall: ['#606a92', '#5a648c', '#66709a', '#57618a'],
-  bLit: ['#b08060', '#c09068', '#8aa0d0'], litMix: 0.35, windows: 0.45, roof: '#4c5170',
+  bLit: ['#b08060', '#c09068', '#8aa0d0'], litMix: 0.35, windows: 0.45, roof: '#555a7a',
+  ao: '#121428', aoOpacity: 0.32,
   labelInk: '#e8e4f2', labelHalo: '#2c3048', districtInk: '#d9cde8', waterInk: '#a7c0ec', streetInk: '#c9c4da',
   sky: '#2e3768', horizon: '#d48a7c', fog: '#6a5f86',
   skyHorizonBlend: 0.8, horizonFogBlend: 0.75, fogGroundBlend: 0.45, atmosphereBlend: 0.8,
@@ -110,7 +116,8 @@ const NIGHT: Palette = {
   bLow: ['#202634', '#232a38', '#1e2431', '#262d3c'],
   bMid: ['#222937', '#262d3c', '#202633', '#29303f'],
   bTall: ['#283247', '#2c374d', '#252e42', '#303c54'],
-  bLit: ['#7a5534', '#946a3e', '#3e5f8e'], litMix: 0.75, windows: 1, roof: '#131824',
+  bLit: ['#7a5534', '#946a3e', '#3e5f8e'], litMix: 0.75, windows: 1, roof: '#182030',
+  ao: '#020308', aoOpacity: 0.5,
   labelInk: '#d8dbe6', labelHalo: '#0b0f19', districtInk: '#c3b59f', waterInk: '#6f9fd0', streetInk: '#a9a294',
   sky: '#070b16', horizon: '#1c2846', fog: '#121a2e',
   skyHorizonBlend: 0.7, horizonFogBlend: 0.7, fogGroundBlend: 0.5, atmosphereBlend: 0.6,
@@ -210,8 +217,10 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
 
   // Overcast: flatter, greyer, cooler. Kills the warm golden glow (desaturate + cool) mostly in daylight.
   if (oc > 0) {
-    const cool = (c: string) => mix(desaturate(c, 0.55 * oc * (0.4 + 0.6 * day)), '#b8c0c8', 0.12 * oc * day);
-    map(cool, [...groundKeys, ...roadKeys, ...bKeys, 'water', 'waterEdge', 'waterway']);
+    const cool = (c: string, k = 1) => mix(desaturate(c, 0.55 * k * oc * (0.4 + 0.6 * day)), '#b8c0c8', 0.12 * k * oc * day);
+    map(cool, [...groundKeys, ...roadKeys, 'water', 'waterEdge', 'waterway']);
+    // buildings keep some of their plaster colour under a grey sky (a fully grey city reads as flat)
+    map((c) => cool(c, 0.5), bKeys);
     // darker in the day only: the night stays as it is (street lights dominate)
     const dim = (c: string) => scale(c, 1 - 0.12 * oc * day);
     map(dim, [...groundKeys, ...bKeys]);
@@ -219,7 +228,8 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
     p.horizon = mix(p.horizon, day > 0.3 ? '#c9cfd4' : mix('#262c38', '#8a909a', day), 0.75 * oc);
     p.fog = mix(p.fog, day > 0.3 ? '#c6ccd1' : mix('#1c222e', '#868c96', day), 0.7 * oc);
     p.lightColor = mix(p.lightColor, '#dfe5ec', 0.8 * oc);
-    p.lightIntensity *= 1 - 0.45 * oc;
+    // softer light, but keep enough to tell the facades apart
+    p.lightIntensity *= 1 - 0.3 * oc;
     p.labelHalo = mix(desaturate(p.labelHalo, 0.5 * oc), p.land, 0.4 * oc);
   }
   // Rain / wetness: darker, more saturated ground; roads darker and glossier; water with more contrast.
@@ -254,7 +264,7 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
     p.horizonFogBlend = lerp(p.horizonFogBlend, 1, fog);
     p.skyHorizonBlend = lerp(p.skyHorizonBlend, 1, fog);
     p.fogGroundBlend = lerp(p.fogGroundBlend, 0.05, fog);
-    p.lightIntensity *= 1 - 0.35 * fog;
+    p.lightIntensity *= 1 - 0.25 * fog;
     p.glowOpacity = Math.min(0.9, p.glowOpacity * (1 + 0.4 * fog));
   }
   // Storm: dark, dramatic sky, everything a notch darker.

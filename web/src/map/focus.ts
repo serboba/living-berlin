@@ -20,6 +20,7 @@ function overrides(daylight: number): Record<string, Record<string, unknown>> {
   return {
     'building-3d': { 'fill-extrusion-opacity': 0.4 + 0.1 * daylight, 'fill-extrusion-vertical-gradient': false },
     'building-roof': { visibility: 'none' },
+    'building-ao': { visibility: 'none' },
     'road-glow': { visibility: 'none' },
     'rail': { 'line-opacity': 0.25 },
     'rail-ties': { 'line-opacity': 0 },

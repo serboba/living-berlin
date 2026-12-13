@@ -46,10 +46,6 @@ const SPEC: Record<Mode, { len: number; wid: number; hgt: number; minLen: number
   ferry: { len: 25, wid: 6, hgt: 2.6, minLen: 14, minWid: 7, z: 0.2 },
 };
 
-/** Representative colour per mode for the legend (BVG/VBB product colours). */
-const MODE_SWATCH: Record<Mode, string> = {
-  ubahn: '#115D91', sbahn: '#008D4F', tram: TRAM_COLOR, bus: BUS_COLOR, ferry: FERRY_COLOR, rail: RAIL_COLOR,
-};
 const MODE_ORDER: Mode[] = ['sbahn', 'ubahn', 'tram', 'bus', 'rail', 'ferry'];
 /** What a focus view calls its vehicles in the HUD summary ("312 buses"). */
 const FOCUS_NOUN: Partial<Record<FocusId, string>> = { bus: 'buses', tram: 'trams', ubahn: 'U-Bahn trains', sbahn: 'trains' };
@@ -67,11 +63,37 @@ const CORE_MIN: Record<Mode, number> = { sbahn: 2.4, rail: 1.7, ubahn: 2.2, tram
 
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const mix = (a: RGB, b: RGB, f: number): RGB => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f].map(Math.round) as RGB;
-/** Lift very dark line colours (U8 navy, S2 dark green) so they read on a night map; mid/light colours are kept. */
-function vivid(c: RGB, floor = 0.26): RGB {
-  const l = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
-  return l >= floor ? c : mix(c, [255, 255, 255], (floor - l) / (1 - l));
+const toHSL = ([r, g, b]: RGB): RGB => {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+};
+const fromHSL = ([h, s, l]: RGB): RGB => {
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [r + m, g + m, b + m].map((v) => Math.round(v * 255)) as RGB;
+};
+/**
+ * Transit colour pipeline: the official line colour with its hue kept, made clearly brighter and more saturated so
+ * the network and the vehicles glow on the night map and stay punchy on the light day map. Lightness is remapped
+ * (0 → 0.22, 1 → 0.92), so dark colours are lifted most (S2 #005F27 → #00B349, U8 #224F86 → #1E6AC8, bus #95276E →
+ * #D32194) while the order between lines is kept (S2 stays darker than S8); saturation is pushed up in proportion
+ * to itself, so vivid colours get more vivid and muted ones (U5 brown) stay muted. `lift` adds lightness.
+ */
+function vivid(c: RGB, lift = 0): RGB {
+  const [h, s, l] = toHSL(c);
+  const s2 = s < 0.08 ? s : Math.min(1, s + (1 - s) * 0.6 * s); // muted browns stay brown
+  const l2 = Math.min(0.94, 0.22 + 0.7 * l + lift);
+  return fromHSL([h, s2, l2]);
 }
+const rgbHex = (c: RGB) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+/** Representative colour per mode for the legend (BVG/VBB product colours). */
+const MODE_SWATCH = Object.fromEntries(Object.entries({
+  ubahn: '#115D91', sbahn: '#008D4F', tram: TRAM_COLOR, bus: BUS_COLOR, ferry: FERRY_COLOR, rail: RAIL_COLOR,
+}).map(([m, c]) => [m, rgbHex(vivid(hex(c)))])) as Record<Mode, string>; // as drawn on the map
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (x: number) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const angDiff = (a: number, b: number) => ((b - a + 540) % 360) - 180;
@@ -185,7 +207,7 @@ function trackAt(t: Float64Array, d: number): [number, number] {
 
 // ---------- state ----------
 
-interface Route { name: string; mode: Mode; color: string; line: string; rgb: RGB }
+interface Route { name: string; mode: Mode; color: string; line: string; rgb: RGB; body: RGB }
 
 interface Veh {
   key: string;
@@ -303,7 +325,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       transitApi.routes(),
       transitApi.lines(),
     ]);
-    routes = r.routes.map((x) => ({ ...x, rgb: vivid(hex(x.color)) }));
+    routes = r.routes.map((x) => ({ ...x, rgb: vivid(hex(x.color)), body: vivid(hex(x.color), 0.1) }));
     lines = l.lines;
     linePaths = lines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: vivid(hex(ln.color)) })));
     railPaths = linePaths.filter((d) => d.mode === 'sbahn' || d.mode === 'rail');
@@ -478,7 +500,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       path.push(v.lon1, v.lat1); ts.push(v.t1 - baseT);
       if (ts.length < 2) continue;
       const rgb = routes[v.r]?.rgb ?? [200, 200, 200];
-      trails.push({ path, ts, color: [...rgb, focusModes ? 210 : v.mode === 'ubahn' ? 120 : 170], w: SPEC[v.mode].wid * (focusModes ? 1.6 : 1) });
+      trails.push({ path, ts, color: [...rgb, focusModes ? 210 : v.mode === 'ubahn' ? 140 : 195], w: SPEC[v.mode].wid * (focusModes ? 1.6 : 1) });
     }
   }
 
@@ -487,8 +509,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       const v = list[i];
       const base = routes[v.r]?.rgb ?? [180, 180, 180];
       const under = v.mode === 'ubahn';
-      // U-Bahn trains run underground: lighter, translucent bodies that glow in their line colour
-      const body = under ? mix(base, [255, 255, 255], 0.2) : base;
+      // bodies a notch lighter than the lines (the mesh's baked shading darkens them); U-Bahn trains run
+      // underground: lighter, translucent bodies that glow in their line colour
+      const lifted = routes[v.r]?.body ?? base;
+      const body = under ? mix(lifted, [255, 255, 255], 0.15) : lifted;
       // in a focus view every shown train is drawn on top (opaque); the others are hidden
       const shown = inFocus(v.mode) ? 1 : 0;
       bodyCol.set([body[0], body[1], body[2], (under && !focusModes ? 200 : 255) * shown], i * 4);
@@ -658,7 +682,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       out.push(pathLayer({
         id: 'transit-lines-bus', data: busPaths, beforeId,
         getPath: (d) => d.path as any, positionFormat: 'XY',
-        getColor: (d) => [...d.rgb, d.line === sel ? 255 : Math.round(lineAlpha(d.line, 120) * fade)] as RGBA,
+        getColor: (d) => [...d.rgb, d.line === sel ? 255 : Math.round(lineAlpha(d.line, 150) * fade)] as RGBA,
         getWidth: (d) => (d.line === sel ? 6 : 3), widthUnits: 'meters', widthMinPixels: 1, widthMaxPixels: 4,
         capRounded: true, jointRounded: true,
         updateTriggers: { getColor: [sel, Math.round(fade * 10)], getWidth: sel },
@@ -666,7 +690,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       }));
     }
     if (!linePaths.length) return out;
-    const glowA = zoom < 12 ? 60 : 34;
+    const glowA = zoom < 12 ? 72 : 46;
     out.push(pathLayer({
       id: 'transit-lines-glow', data: linePaths, beforeId,
       getPath: (d) => d.path as any, positionFormat: 'XY',
@@ -692,7 +716,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     out.push(pathLayer({
       id: 'transit-lines-core', data: surfacePaths, beforeId,
       getPath: (d) => d.path as any, positionFormat: 'XY',
-      getColor: (d) => [...mix(d.rgb, [255, 255, 255], d.line === sel ? 0.25 : 0), lineAlpha(d.line, 175)] as RGBA,
+      getColor: (d) => [...mix(d.rgb, [255, 255, 255], d.line === sel ? 0.25 : 0), lineAlpha(d.line, 220)] as RGBA,
       getWidth: (d) => CORE_W[d.mode] * (d.line === sel ? 1.6 : 1), widthUnits: 'meters',
       widthMinPixels: 1.5, widthMaxPixels: 8, capRounded: true, jointRounded: true,
       updateTriggers: { getColor: sel, getWidth: sel },
@@ -702,7 +726,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     out.push(pathLayer({
       id: 'transit-lines-ubahn-tube', data: ubahnPaths, beforeId,
       getPath: (d) => d.path as any, positionFormat: 'XY',
-      getColor: (d) => [...d.rgb, lineAlpha(d.line, 105)] as RGBA,
+      getColor: (d) => [...d.rgb, lineAlpha(d.line, 130)] as RGBA,
       getWidth: (d) => CORE_W.ubahn * (d.line === sel ? 2.6 : 1.9), widthUnits: 'meters', widthMinPixels: 3, widthMaxPixels: 13,
       capRounded: true, jointRounded: true,
       updateTriggers: { getColor: sel, getWidth: sel },

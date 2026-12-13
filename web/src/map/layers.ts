@@ -49,11 +49,13 @@ export function buildingColor(p: Palette): E {
   ] as E;
 }
 
-/** Night wall pattern per building: offices (tall) get cool light, homes warm, some sparse. */
+/** Night wall pattern per building: homes warm (some sparse, some Altbau), mid-rise a mix with offices, towers glass
+ *  and offices. See windows.ts. */
 export function buildingPattern(): E {
   return ['step', HEIGHT,
-    ['match', VARIANT, [0, 3, 6], 'lb-win-sparse', 'lb-win-warm'],
-    60, ['match', VARIANT, [2, 5], 'lb-win-warm', 'lb-win-office'],
+    ['match', VARIANT, [0, 3, 6], 'lb-win-sparse', [2, 7], 'lb-win-mixed', 'lb-win-warm'],
+    22, ['match', VARIANT, [0, 5], 'lb-win-sparse', [1, 4], 'lb-win-office', [3], 'lb-win-mixed', 'lb-win-warm'],
+    60, ['match', VARIANT, [2, 5], 'lb-win-warm', [0, 3, 6], 'lb-win-tower', 'lb-win-office'],
   ] as E;
 }
 
@@ -125,6 +127,18 @@ export function buildLayers(p: Palette, windows = false): LayerSpecification[] {
     ...roadSet('bridge', isBrunnel('bridge')),
 
     // ---------- buildings ----------
+    // Contact shadow: a soft dark blur along each footprint (the inner half hides under the walls), so buildings sit on
+    // the ground and courtyards and narrow streets darken like ambient occlusion. One cheap line layer, close up only.
+    { id: 'building-ao', type: 'line', source: SRC, 'source-layer': 'building', minzoom: 14,
+      filter: ['all', ['!', ['has', 'hide_3d']], ['<=', BASE, 0]],
+      layout: { visibility: 'visible', 'line-join': 'round' },
+      paint: {
+        'line-color': p.ao,
+        // ~8 m wide (4 m on the ground), in px by zoom
+        'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 3, 16, 11, 18, 44],
+        'line-blur': ['interpolate', ['exponential', 2], ['zoom'], 14, 2.5, 16, 9, 18, 36],
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.8, p.aoOpacity],
+      } },
     { id: 'building-3d', type: 'fill-extrusion', source: SRC, 'source-layer': 'building', minzoom: 13, filter: ['!', ['has', 'hide_3d']],
       paint: {
         'fill-extrusion-color': buildingColor(p),
