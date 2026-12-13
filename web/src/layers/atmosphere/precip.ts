@@ -149,6 +149,7 @@ export class PrecipOverlay {
     // Rain reads darker than a bright daytime city and lighter than the lit night city.
     const light = i.kind === 'rain' ? nightTint([118, 132, 152], [176, 188, 210]) : nightTint([214, 222, 236], [150, 162, 186]);
     const intensity = 0.55 + 0.45 * Math.min(1, rate / 3);
+    const dotColor = `rgb(${light[0] + 30},${light[1] + 25},${light[2] + 15})`;
     // Rain streaks are batched into three depth buckets (one stroke call each).
     const buckets: [number, number, number][] = [[0, 9, 1.5], [9, 15, 1.05], [15, 99, 0.75]]; // depth range, width
     const paths = buckets.map(() => new Path2D());
@@ -174,7 +175,7 @@ export class PrecipOverlay {
       if (kind === SNOW) {
         const r = Math.max(0.9, Math.min(9, (cam.f * 0.02) / a[2]));
         ctx.globalAlpha = fade * Math.min(1, 0.5 + 4 / a[2]) * (0.7 + 0.3 * i.day);
-        if (r < 1.4) { ctx.fillStyle = `rgb(${light[0] + 30},${light[1] + 25},${light[2] + 15})`; ctx.fillRect(a[0] - r * 0.5, a[1] - r * 0.5, r, r); }
+        if (r < 1.4) { ctx.fillStyle = dotColor; ctx.fillRect(a[0] - r * 0.5, a[1] - r * 0.5, r, r); }
         else ctx.drawImage(this.flakes, a[0] - r, a[1] - r, r * 2, r * 2);
       } else {
         const sh = kind === PELLET ? shutterPellet : shutterRain;
