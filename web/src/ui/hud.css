@@ -541,7 +541,7 @@ kbd, .lb-hud kbd {
    Left column (brand + collapsible dock), camera column on the right, stats and timeline in between,
    the card as a side panel. Keeps clear of the notch / home indicator. */
 @media (max-height: 500px) and (orientation: landscape) {
-  .lb-hud { --sl: max(8px, env(safe-area-inset-left)); --sr: max(8px, env(safe-area-inset-right)); --sb: max(8px, env(safe-area-inset-bottom)); --colw: 236px; --mid-l: calc(var(--sl) + var(--colw) + 8px); --mid-r: calc(var(--sr) + 50px); }
+  .lb-hud { --sl: max(8px, env(safe-area-inset-left)); --sr: max(8px, env(safe-area-inset-right)); --sb: max(8px, env(safe-area-inset-bottom)); --colw: clamp(236px, 32vw, 280px); --mid-l: calc(var(--sl) + var(--colw) + 8px); --mid-r: calc(var(--sr) + 50px); }
   .lb-zone--tl { top: 8px; left: var(--sl); right: auto; width: var(--colw); bottom: var(--sb); gap: 6px; }
   .lb-brand { padding: 8px 10px 8px 12px; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; border-radius: 14px; }
   .lb-wordmark { font-size: 15px; }
