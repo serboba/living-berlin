@@ -2,7 +2,55 @@
 
 Running log for agent sessions. Newest entries first.
 
-## Status (2026-12-13)
+## Session 2 (2026-12-13): redesign, weather atmosphere, 15 more live layers
+
+The user asked for a much more attractive UI, real weather effects, and every free data source we can find.
+Specialised sub-agents built these in parallel; I integrated, tested and committed them.
+
+**Look and feel**
+- Custom MapLibre style (`web/src/map/`): night/day palette from the **real sun position**, procedurally lit
+  windows at night, glowing roads, weather-graded lighting (overcast, fog, wet streets).
+- New HUD (`web/src/ui/`): brand/clock/weather card, live stat strip, layer dock grouped Move/City/Nature/Sky
+  with pins and filters, info card for any clicked object, radar timeline, camera presets, a guided tour, 2D toggle.
+- Weather atmosphere (`web/src/layers/atmosphere*`): 3D clouds driven by the real cloud cover, rain/snow particles
+  driven by radar intensity, fog, lightning flashes on thunderstorms.
+- Transit: 3D vehicles in BVG line colours, the network drawn with line colours, a trip card with the stop list and live delay.
+
+**Plug-in feeds.** Adding a layer no longer needs `main.ts` edits:
+- server: drop a Connector (or an array) as the default export of `server/src/feeds/<name>.ts` → served at `/api/feeds/<id>`;
+- web: drop `() => LayerController` as the default export of `web/src/layers/feeds/<name>.ts` (auto-loaded by `import.meta.glob`).
+- Files starting with `_` are shared helpers and aren't loaded. See `web/src/layers/feeds/README.md`.
+
+| Layer | Source | Live check (Sun 13 Dec, ~19:00) |
+|---|---|---|
+| Aircraft | adsb.lol (ODbL) | 10 airborne, 9 on the ground |
+| Roadworks & incidents (off by default) | VIZ Berlin `api.viz.berlin.de` | 183 closures, 173 roadworks |
+| E-scooters & bikes (off by default) | Dott GBFS, Call a Bike via MobiData BW | 5,088 scooters, 677 Call a Bike stations |
+| Food & drink open now | OSM via Overpass (`maps.mail.ru` mirror) + `opening_hours` | 6,072 of 16,692 places open |
+| Christmas + weekly markets | berlin.de GeoJSON (CC BY) + OSM | 14 of 21 in-season Christmas markets open |
+| Landmarks | Wikidata (CC0) + Wikipedia extracts (CC BY-SA) | 180 landmarks |
+| River levels & locks | PEGELONLINE | 20 gauges, 9 lock pairs |
+| Air quality | Berlin BLUME / UBA | 15 stations |
+| Power mix | Energy-Charts (Fraunhofer ISE) | 66.7 % renewable |
+| ISS & satellites | CelesTrak TLEs + satellite.js, `wheretheiss.at` fallback | passes computed client-side |
+| Weather warnings | DWD via Bright Sky | 2 minor (frost, icy surfaces) |
+| Weather, clouds | Bright Sky / Open-Meteo ICON | Open-Meteo returns 429 at times → falls back to Bright Sky |
+
+Checks: `npx tsc` clean, `npx vitest run` 55/55, production build OK, all 18 connectors live, no page errors.
+
+**Rejected sources:** Blitzortung (terms forbid reuse), Autobahn API "meldungen" (no licence stated),
+VIZ traffic detectors (not live), parking occupancy (no open feed).
+
+**To double-check:** the EAQI thresholds in `server/src/feeds/air.ts`; adsb.lol keyless quota (~500 requests/day):
+without a key the plane feed polls every 3 min and positions are extrapolated in between; `ADSB_LOL_API_KEY` → 15 s.
+
+**Gotchas:** satellite.js needs `worker.format: 'es'` in the Vite config; deck.gl `ArcLayer` can't draw a perfectly
+vertical arc (beams are nudged 7 m); `CollisionFilterExtension` draws nothing in interleaved mode (own declutter pass).
+
+**Hosting.** Fly.io is not required. A Cloudflare port (Pages + Worker/Durable Object cache, GTFS build in GitHub
+Actions → R2, positions computed in the browser) is feasible; waiting for the user's decision.
+
+## Status (2026-12-13, session 1)
 
 Phase 0 and Phase 1 are built and tested against the live feeds. **The app is not deployed yet:** this
 session had no `FLY_API_TOKEN` (see "Needs human"). Everything else for the MVP check is done.
@@ -81,7 +129,26 @@ the next stop. Canceled trips are hidden; vehicles outside the Berlin bbox are d
 
 ## Blocked hosts
 
-None so far. All MVP hosts answered from this session (network was unrestricted).
+None. All hosts answered from this session (network was unrestricted). For a **Limited** allowlist, add these
+to CLAUDE.md §8.1 (and the deploy host, if it filters egress):
+
+```
+maps.mail.ru
+www.berlin.de
+query.wikidata.org
+en.wikipedia.org
+de.wikipedia.org
+gbfs.api.ridedott.com
+api.mobidata-bw.de
+api.viz.berlin.de
+luftdaten.berlin.de
+luftdaten.umweltbundesamt.de
+api.energy-charts.info
+celestrak.org
+api.wheretheiss.at
+```
+
+CelesTrak reset connections from this sandbox at times; the space layer falls back to cached TLEs / wheretheiss.at.
 
 ## Needs human
 
@@ -97,6 +164,10 @@ None so far. All MVP hosts answered from this session (network was unrestricted)
    https://living-berlin.fly.dev. With CI doing the deploys, agent sessions don't need the Fly token at all.
    No volume is needed: the GTFS index (4 MB) is rebuilt on boot (~40 s, transit shows "building" meanwhile) and weekly.
    1 GB RAM + 512 MB swap (in `fly.toml`) covers the server (~200–350 MB) plus the rebuild child (~500 MB).
+
+2. **Optional keys** (not needed to run): `ADSB_LOL_API_KEY` (faster plane polling), a Ticketmaster key (events
+   layer), DB FaSta key (station lift/escalator status). Store as secrets, never in the repo.
+3. **Hosting decision:** stay on Fly.io (needs `FLY_API_TOKEN`) or port to Cloudflare (needs a Cloudflare API token).
 
 ## Next
 

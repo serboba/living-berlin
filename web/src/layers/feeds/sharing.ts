@@ -201,7 +201,7 @@ export default function createSharingLayer(): LayerController {
   const ctrl: LayerController = {
     id: 'sharing',
     label: 'E-scooters & bikes',
-    visible: true,
+    visible: false,
     color: '#8C96FF',
     group: 'Move',
     start(m) {

@@ -199,6 +199,14 @@ Live, citywide congestion (floating car data) is **not** available as raw open d
 - Water levels: PEGELONLINE, Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV)
 - Trees, 3D buildings, traffic: Geoportal Berlin / Senatsverwaltung Berlin, Open Data
 - Base map: © OpenStreetMap contributors, OpenFreeMap
+- Food & drink, weekly markets: © OpenStreetMap contributors (ODbL), via Overpass API
+- Christmas markets: Senatsverwaltung für Wirtschaft, Energie und Betriebe / berlin.de (CC BY)
+- Landmarks: Wikidata (CC0); descriptions: Wikipedia (CC BY-SA 4.0)
+- Road closures and roadworks: VIZ Berlin
+- E-scooters: Dott (GBFS); Call a Bike: Deutsche Bahn via MobiData BW
+- Air quality: Berlin BLUME / Umweltbundesamt
+- Power mix: Energy-Charts (Fraunhofer ISE)
+- Satellites: CelesTrak; ISS: wheretheiss.at
 - Concept: inspired by Living DC (asbadatala) and Living Boston (Philip Anderson)
 
 Check each source's exact license text when implementing it and update this list.
@@ -223,16 +231,16 @@ Check each source's exact license text when implementing it and update this list
 - [ ] **MVP check:** deployed URL shows all three layers with live data. Write a short status report in `NOTES.md`.
 
 ### Phase 2: More life
-- [ ] Planes (adsb.lol) at real altitude
-- [ ] River level on Spree/Havel (PEGELONLINE), visually exaggerated
+- [x] Planes (adsb.lol) at real altitude
+- [x] River level on Spree/Havel (PEGELONLINE), visually exaggerated
 - [ ] Trees from Baumbestand Berlin
-- [ ] Clouds (Open-Meteo ICON)
+- [x] Clouds (Open-Meteo ICON)
 - [ ] Traffic glow from detector data + yearly volumes
 
 ### Phase 3: Polish
 - [ ] Official LoD2 buildings as 3D Tiles (or a documented pipeline for the human)
-- [ ] Day/night lighting from the real sun position
-- [ ] Info popups (line, delay, bikes free, flight number, tree species)
+- [x] Day/night lighting from the real sun position
+- [x] Info popups (line, delay, bikes free, flight number, tree species)
 - [ ] Performance pass (target 60 fps on a mid-range laptop)
 - [ ] Boats (experimental)
 

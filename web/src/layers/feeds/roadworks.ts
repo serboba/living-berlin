@@ -217,7 +217,7 @@ export default function createRoadworksLayer(): LayerController {
   const ctrl: LayerController = {
     id: 'roadworks',
     label: 'Roadworks & incidents',
-    visible: true,
+    visible: false,
     color: '#FF6034',
     group: 'Move',
     start(m) {

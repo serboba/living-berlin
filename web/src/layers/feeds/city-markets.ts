@@ -114,7 +114,7 @@ export default function createMarketsLayer(): LayerController {
         const dLon = (rad * Math.cos(ang)) / (111_320 * Math.cos((it.m.lat * Math.PI) / 180));
         const dLat = (rad * Math.sin(ang)) / 110_540;
         const tw = 0.55 + 0.45 * Math.sin(t * (3 + 4 * frac(s * 3.1)) + k);
-        sparks.push({ pos: [it.m.lon + dLon, it.m.lat + dLat, 4 + life * it.h * 0.8], a: Math.sin(Math.PI * life) * tw, r: 1.6 + 1.8 * frac(s * 5.9) });
+        sparks.push({ pos: [it.m.lon + dLon, it.m.lat + dLat, 4 + life * it.h * 0.8], a: Math.sin(Math.PI * life) * tw, r: 2.2 + 2 * frac(s * 5.9) });
       }
     }
   }

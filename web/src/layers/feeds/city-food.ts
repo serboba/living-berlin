@@ -15,7 +15,8 @@ import { ADDITIVE_ON_TOP as ADDITIVE, ON_TOP as NO_DEPTH, FONT, registerLabels, 
 type Place = [number, number, number, string, number, string, string];
 interface FoodData { osmBase: string | null; fetchedAt: number; source: string; categories: string[]; places: Place[]; oh: string[]; hours: Hours }
 
-const POLL_MS = 10 * 60_000;
+// The payload (~0.5 MB gzipped) changes once a day; open/closed is evaluated locally from it every minute.
+const POLL_MS = 30 * 60_000;
 const HEAT = 'food-heat';
 const SOON_MS = 30 * 60_000;
 
