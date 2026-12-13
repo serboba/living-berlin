@@ -1,0 +1,103 @@
+# NOTES
+
+Running log for agent sessions. Newest entries first.
+
+## Status (2026-12-13)
+
+Phase 0 and Phase 1 are built and tested against the live feeds. **The app is not deployed yet:** this
+session had no `FLY_API_TOKEN` (see "Needs human"). Everything else for the MVP check is done.
+
+- Public URL: _not deployed yet_. Planned app name `living-berlin` → https://living-berlin.fly.dev
+- Live test, Sunday 13 Dec 2026, 17:45 CET (local server and Docker image capped at 1 GB):
+  - Transit: ~1,030 vehicles on the map (U-Bahn ~105, S-Bahn ~120, tram ~140, bus ~630, regional ~37),
+    ~980 of them with live delay predictions from the VBB GTFS-RT feed (7,229 trip updates in the feed).
+    Spot check at Alexanderplatz: trams on the tram streets, U-Bahn at the U station.
+  - Bikes: 1,090 nextbike stations, ~5,850 bikes (2,700 at stations, 3,100 free-floating).
+  - Radar: 25 frames (2 h past + 2 h forecast, 5 min steps), light rain over Berlin at the time.
+
+## Living DC: what we took and what we didn't
+
+Studied `asbadatala/living-dc` at commit `76cb756` (2026-12-12).
+
+- **Stack:** Three.js with hand-written shaders (not MapLibre/deck.gl), plain Node HTTP server (`tsx`, no framework),
+  `better-sqlite3` for history, Server-Sent Events at 1 Hz to the browser, Vite for the web app. Node 22.
+- **City data:** an offline "bake" (Python + `uv`, OSM/Overture/LiDAR/official 3D) produces ~200 MB of custom binary
+  tiles, published as a release asset and downloaded on boot (`tools/get-city.sh`, `deploy/fly-entrypoint.sh`).
+  A new city is a folder under `cities/<id>/` (`city.json`, `bake.json`, adapters, registry).
+- **Connector pattern ("adapters"):** one file per feed default-exporting `defineAdapter({ id, intervalMs, poll })`,
+  auto-discovered; rules: never fabricate, provider timestamps, stable ids, polite polling, bounded payloads,
+  clip to city bounds, a generic User-Agent with no personal details.
+- **Deploy:** single Fly machine (`iad`, shared CPU, 1 GB), Dockerfile with a build stage, `/data` volume for the
+  baked tiles and SQLite, health check on `/healthz`, rolling deploys.
+
+**Deviation (deliberate):** we use the CLAUDE.md default stack (MapLibre GL + deck.gl + OpenFreeMap) instead of forking
+living-dc's Three.js engine. Reasons: its map needs the multi-GB bake (Geofabrik, Overture, elevation tiles: hosts not on
+our allowlist, 4 GB RAM, `uv`), and it has no GTFS-RT TripUpdates → position estimation, which is the core of this
+project. We kept its patterns: plain Node HTTP server run with `tsx`, one connector module per feed with an interval,
+"never fabricate / stale instead of fake", a generic User-Agent, a single Fly machine with `/healthz`, and the
+Dockerfile shape. Revisit for Phase 3 (official 3D buildings) if we want their renderer.
+
+## Architecture as built
+
+```
+server/src/main.ts                 HTTP: /api/status, /api/radar, /api/bikes, /api/transit/{vehicles,routes,trip/:key}, static dist/
+server/src/core/connector.ts       Connector interface (CLAUDE.md §3) + Runner (independent intervals, stale detection)
+server/src/connectors/*.ts         brightsky-radar (5 min), nextbike (60 s), vbb-gtfsrt (30 s)
+server/src/transit/engine.ts       timetable + RT → positions (see below)
+server/src/transit/service.ts      loads data/transit-index.json.gz; rebuilds weekly in a memory-capped child process
+tools/build-gtfs.ts                GTFS zip → compact index (streams the 450 MB stop_times.txt)
+shared/                            geo helpers, index types, mode colours
+web/                               Vite + MapLibre + deck.gl (MapboxOverlay, interleaved)
+tests/engine.test.ts               service-day/DST and interpolation/delay tests (vitest)
+```
+
+**GTFS index.** Keeps the 231k of 278k trips that stop inside the Berlin bbox. Trips are deduplicated into 7.9k stop
+patterns (route, shape, headsign, stops, each stop's distance along the shape) and 23k time profiles (offsets from the
+first departure); calendars become 367-day bitsets. Shapes are simplified (Douglas–Peucker, 2 m). 4.3 MB gzipped, ~35 s
+to build, ~500 MB peak RSS with a 448 MB heap cap. 46,760 trips have no shape: they move on straight lines between stops.
+466 stop projections land more than 150 m from their shape (logged on every build).
+
+**Positions.** Every request (cached 2 s): for yesterday's and today's service days, take trips whose service bit is
+set and whose time window covers now; apply GTFS-RT (VBB sends predicted absolute times for every stop, keyed by
+`trip_id` + `start_date`; the last known delay is carried forward, times kept monotonic); find the segment or dwell,
+interpolate distance along the shape. The server returns each vehicle at `t0` and `t0 + 6 s`; the browser
+interpolates linearly between them every frame and polls every 5 s. Delay shown = predicted − scheduled arrival at
+the next stop. Canceled trips are hidden; vehicles outside the Berlin bbox are dropped.
+
+## Gotchas found
+
+- **VBB GTFS-RT returns 403 to a default User-Agent** (curl/undici). Send a meaningful UA (we use
+  `living-berlin/0.1 (+repo URL)`) and accept gzip. Node's fetch does both once the UA is set.
+- The CLAUDE.md GTFS URL now 307-redirects to `https://unternehmen.vbb.de/gtfs`; fetch follows it. ~87 MB.
+- VBB GTFS-RT contains only TripUpdates (no VehiclePositions, no alerts), ~7k trips, for today and tomorrow.
+  All trip ids matched the static feed of 2026-12-10.
+- Bright Sky radar with `format=plain` **requires** `Accept-Encoding: gzip/br/zstd` (HTTP 400 otherwise). Grid is
+  RADOLAN 1 km; `geometry` is NW, SW, SE, NE; row 0 is north. We use `distance=60000` (121×121 grid).
+- MapLibre GL **v6** breaks deck.gl's `MapboxOverlay` (it reads `map.transform._nearZ`). Pinned `maplibre-gl@^5`.
+- OpenFreeMap Liberty starts `building-3d` at z14; we lower it to z13, hide the flat `building` layer and default
+  missing heights to 10 m.
+- Docker Hub rate-limited this session (429); local builds used `mirror.gcr.io/library/node:22-slim`. The Fly builder
+  is not affected.
+
+## Blocked hosts
+
+None so far. All MVP hosts answered from this session (network was unrestricted).
+
+## Needs human
+
+1. **Fly.io deploy token.** Create the app and a deploy token, then either give the session the token or deploy once
+   by hand:
+   ```
+   fly apps create living-berlin        # or another name; update fly.toml `app`
+   fly deploy                           # from the repo root
+   fly tokens create deploy -a living-berlin   # for later agent sessions (store as a network secret)
+   ```
+   No volume is needed: the GTFS index (4 MB) is rebuilt on boot (~40 s, transit shows "building" meanwhile) and weekly.
+   1 GB RAM + 512 MB swap (in `fly.toml`) covers the server (~200–350 MB) plus the rebuild child (~500 MB).
+
+## Next
+
+- Deploy, record the URL, run the MVP check (load time < 5 s, three live layers), tick it off.
+- Then Phase 2, starting with planes (adsb.lol).
+- Ideas noted while building: show tunnels (U-Bahn is drawn at street level), use VBB line colours for U/S lines,
+  draw route shapes on hover, persist the index on a volume to skip the boot rebuild.

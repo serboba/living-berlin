@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Living Berlin</title>
+  <meta name="description" content="A live 3D map of Berlin: trains, trams, buses, bikes and rain, from open data." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23d6336c'/></svg>" />
+</head>
+<body>
+  <div id="map"></div>
+  <aside id="panel">
+    <header>
+      <h1>Living Berlin</h1>
+      <div id="clock"></div>
+    </header>
+    <section id="layers"></section>
+    <section id="radar-time" hidden>
+      <div class="row"><span>Rain radar</span><span id="radar-label"></span></div>
+      <input id="radar-slider" type="range" min="0" max="0" value="0" />
+      <div class="row small"><button id="radar-play" type="button">Pause</button><span id="radar-legend"><i></i>light → heavy</span></div>
+    </section>
+    <details id="credits">
+      <summary>Data &amp; credits</summary>
+      <ul id="credit-list"></ul>
+      <p class="small">Vehicle positions are estimated from the timetable and live delay predictions, not GPS. Not for navigation.</p>
+    </details>
+  </aside>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
