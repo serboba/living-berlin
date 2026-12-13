@@ -52,3 +52,27 @@ export async function getJSON<T>(url: string): Promise<T> {
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json() as Promise<T>;
 }
+
+/** Rain radar playback, implemented by the radar layer and driven by the HUD's timeline. */
+export interface RadarTimeline {
+  frames(): { t: Date; forecast: boolean }[];
+  frameIndex(): number;
+  setFrame(i: number): void;
+  playing(): boolean;
+  setPlaying(p: boolean): void;
+  /** Subscribe to frame changes (for the HUD slider). Returns an unsubscribe function. */
+  onChange(cb: () => void): () => void;
+}
+
+/** Current weather in Berlin (server: /api/weather, from Bright Sky / DWD). */
+export interface WeatherNow {
+  t: string; // ISO time of the observation
+  temperature: number | null; // °C
+  condition: string | null; // Bright Sky "condition": dry, fog, rain, sleet, snow, hail, thunderstorm
+  icon: string | null; // Bright Sky "icon": clear-day, partly-cloudy-night, rain, ...
+  cloudCover: number | null; // %
+  windSpeed: number | null; // km/h
+  windDirection: number | null; // degrees
+  precipitation: number | null; // mm in the last 10/60 min as given
+  station: string | null;
+}
