@@ -52,7 +52,9 @@ export interface LayerController {
 }
 
 export async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { cache: 'no-store' });
+  // A hung request (flaky mobile network) must fail so the next poll can retry, not block the layer forever.
+  const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(45_000) : undefined;
+  const r = await fetch(url, { cache: 'no-store', signal });
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json() as Promise<T>;
 }

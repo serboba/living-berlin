@@ -42,6 +42,8 @@ const map = new maplibregl.Map({
   maxBounds: [[12.7, 52.15], [14.15, 52.85]],
   attributionControl: { compact: true },
   hash: true,
+  // Phones report DPR 3: rendering 3D buildings + deck layers at 3x is the biggest per-frame cost; 2x looks the same.
+  pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
 });
 
 (window as any).__map = map;

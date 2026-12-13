@@ -24,7 +24,9 @@ export const vbbGtfsRt: Connector<RTData> = {
       const canceled = tu.trip.scheduleRelationship === transit_realtime.TripDescriptor.ScheduleRelationship.CANCELED;
       const stops: TripRT['stops'] = [];
       for (const u of tu.stopTimeUpdate ?? []) {
-        if (u.stopSequence == null) continue;
+        // protobufjs reports an unset stop_sequence as 0 (prototype default); ~1.5 % of VBB updates carry only a
+        // stop_id. Filing those under seq 0 would override the real first stop, so skip them.
+        if (!Object.prototype.hasOwnProperty.call(u, 'stopSequence') || u.stopSequence == null) continue;
         if (u.scheduleRelationship === transit_realtime.TripUpdate.StopTimeUpdate.ScheduleRelationship.SKIPPED) continue;
         stops.push([u.stopSequence, toNum(u.arrival?.time), toNum(u.departure?.time)]);
       }

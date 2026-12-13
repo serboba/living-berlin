@@ -21,6 +21,8 @@ const POLL_MS = 30 * 60_000;
 const DOME_PX = 430;
 const DOME_FLAT = 0.62;
 const ISS = 25544;
+/** SGP4 propagation interval (ms): at most a few pixels of motion on the compressed sky dome. */
+const PROP_MS = 300;
 const KX = Math.cos((52.52 * Math.PI) / 180) * 111_320;
 const KY = 110_574;
 const ISS_RGB: [number, number, number] = [255, 236, 190];
@@ -49,6 +51,12 @@ export default function createSpaceLayer(): LayerController {
   let issNow: Up | null = null;
   let issLook: Look | null = null;
   let lastProp = 0;
+  let upLooks: Omit<Up, 'pos'>[] = [];
+  let issBright = false;
+  let issArr: Up[] = [];
+  let passPaths: { sky: [number, number, number][][]; ground: [number, number, number][][] } = { sky: [], ground: [] };
+  let viewKey = '';
+  let projVer = 0;
   let selected: string | null = null;
   let meta: LayerMeta = { updated: null, stale: true, summary: 'Loading orbits…' };
   let metaAt = 0;
@@ -84,17 +92,31 @@ export default function createSpaceLayer(): LayerController {
     }
   }
 
-  function propagateAll(now: number, center: [number, number]) {
+  /** SGP4 for every object (the costly part): only every PROP_MS. Dome positions are projected separately. */
+  function propagateAll(now: number) {
     const date = new Date(now);
     const dark = sunPosition(date).altitude <= -6;
-    const out: Up[] = [];
+    const out: Omit<Up, 'pos'>[] = [];
     for (const s of sats) {
       if (s.norad === ISS) continue;
       const l = look(s.rec, date);
       if (!l || l.el <= 0) continue;
-      out.push({ sat: s, look: l, pos: domePos(center, l.az, l.el), bright: dark && l.sunlit });
+      out.push({ sat: s, look: l, bright: dark && l.sunlit });
     }
-    up = out;
+    upLooks = out;
+    issLook = iss ? look(iss.rec, date) : null;
+    issBright = !!issLook?.sunlit && dark;
+  }
+
+  /** Looks → points on the dome around the view centre (cheap; after each propagation or camera move). */
+  function project(center: [number, number], zoom: number) {
+    domeR = DOME_PX * (40_075_016 * Math.cos((center[1] * Math.PI) / 180)) / (512 * 2 ** zoom);
+    up = upLooks.map((u) => ({ ...u, pos: domePos(center, u.look.az, u.look.el) }));
+    issNow = issLook && issLook.el > 0 && iss ? { sat: iss, look: issLook, pos: domePos(center, issLook.az, issLook.el), bright: issBright } : null;
+    issArr = issNow ? [issNow] : [];
+    const sky = passSky.map((p) => domePos(center, p.az, p.el));
+    passPaths = { sky: [sky], ground: [sky.map((p) => [p[0], p[1], 2] as [number, number, number])] };
+    projVer++;
   }
 
   function buildMeta(now: number) {
@@ -152,17 +174,14 @@ export default function createSpaceLayer(): LayerController {
     deckLayers(nowMs) {
       if (!sats.length || !map) return [];
       const c = map.getCenter();
-      const center: [number, number] = [c.lng, c.lat];
+      const zoom = map.getZoom();
       lastFrame = nowMs;
-      domeR = DOME_PX * (40_075_016 * Math.cos((c.lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
-      refreshPass(nowMs);
-      if (iss) {
-        issLook = look(iss.rec, new Date(nowMs));
-        issNow = issLook && issLook.el > 0
-          ? { sat: iss, look: issLook, pos: domePos(center, issLook.az, issLook.el), bright: issLook.sunlit && sunPosition(new Date(nowMs)).altitude <= -6 }
-          : null;
-      }
-      if (nowMs - lastProp > 500) { propagateAll(nowMs, center); lastProp = nowMs; }
+      // Satellites move slowly on screen: propagate every PROP_MS and keep the layer data unchanged in between
+      // (re-projecting only when the camera moves), instead of SGP4 + fresh arrays on every frame.
+      const tick = nowMs - lastProp >= PROP_MS;
+      if (tick) { lastProp = nowMs; refreshPass(nowMs); propagateAll(nowMs); }
+      const key = `${c.lng},${c.lat},${zoom}`;
+      if (tick || key !== viewKey) { viewKey = key; project([c.lng, c.lat], zoom); }
       if (!ctrl.visible) return [];
       const dark = isDark(nowMs);
       const t = nowMs / 1000;
@@ -170,18 +189,16 @@ export default function createSpaceLayer(): LayerController {
       // ISS sky path for the current pass, or the coming one when it starts within 3 hours.
       const inPass = !!issNow;
       if (pass && passSky.length > 1 && (inPass || pass.rise - nowMs < 3 * 3_600_000)) {
-        const sky = passSky.map((p) => domePos(center, p.az, p.el));
-        const ground = sky.map((p) => [p[0], p[1], 2] as [number, number, number]);
         const a = inPass ? 1 : 0.45;
         layers.push(
           new PathLayer({
-            id: `${ID}-pass-ground`, data: [ground], getPath: (d: any) => d,
+            id: `${ID}-pass-ground`, data: passPaths.ground, getPath: (d: any) => d,
             getColor: dark ? [255, 236, 190, Math.round(60 * a)] : [120, 90, 40, Math.round(70 * a)],
             getWidth: 2, widthUnits: 'pixels', billboard: true, parameters: blendFor(dark) as any,
             updateTriggers: { getColor: `${dark}|${a}` },
           }),
           new PathLayer({
-            id: `${ID}-pass-sky`, data: [sky], getPath: (d: any) => d,
+            id: `${ID}-pass-sky`, data: passPaths.sky, getPath: (d: any) => d,
             getColor: dark ? [255, 236, 190, Math.round(150 * a)] : [150, 110, 40, Math.round(170 * a)],
             getWidth: 2.2, widthUnits: 'pixels', billboard: true, jointRounded: true, capRounded: true,
             parameters: { ...blendFor(dark), depthTest: false } as any,
@@ -194,14 +211,14 @@ export default function createSpaceLayer(): LayerController {
           groundGlow<Up>({
             id: `${ID}-sat-glow`, data: up, dark: true, billboard: true, position: (u) => u.pos,
             size: (u) => (u.bright ? 18 : 9), color: (u) => (u.bright ? [...SAT_RGB, 150] : [86, 98, 122, 90]) as any,
-            trigger: lastProp,
+            trigger: projVer,
           }),
           new ScatterplotLayer<Up>({
             id: `${ID}-sats`, data: up, getPosition: (u) => u.pos, billboard: true,
             getRadius: (u) => (u.bright ? 2.2 : 1.4), radiusUnits: 'pixels',
             getFillColor: (u) => (u.bright ? [235, 242, 255, 255] : dark ? [120, 135, 165, 200] : [70, 80, 100, 200]),
             pickable: true, parameters: { depthTest: false } as any,
-            updateTriggers: { getFillColor: `${lastProp}|${dark}`, getRadius: lastProp, getPosition: lastProp },
+            updateTriggers: { getFillColor: `${projVer}|${dark}`, getRadius: projVer, getPosition: projVer },
           }),
         );
       }
@@ -210,23 +227,23 @@ export default function createSpaceLayer(): LayerController {
         const sel = selected === `sat:${ISS}`;
         layers.push(
           groundGlow<Up>({
-            id: `${ID}-iss-halo`, data: [issNow], dark: true, billboard: true, position: (u) => u.pos,
-            size: () => (sel ? 120 : 90) * tw, color: () => [...ISS_RGB, issNow!.bright ? 200 : 120] as any, trigger: t,
+            id: `${ID}-iss-halo`, data: issArr, dark: true, billboard: true, position: (u) => u.pos, opacity: tw,
+            size: () => (sel ? 120 : 90), color: (u) => [...ISS_RGB, u.bright ? 200 : 120] as any, trigger: `${projVer}|${sel}`,
           }),
           new ScatterplotLayer<Up>({
-            id: `${ID}-iss`, data: [issNow], getPosition: (u) => u.pos, billboard: true,
+            id: `${ID}-iss`, data: issArr, getPosition: (u) => u.pos, billboard: true,
             getRadius: 4.5, radiusUnits: 'pixels', getFillColor: [255, 250, 235, 255],
             stroked: sel, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 2,
-            pickable: true, parameters: { depthTest: false } as any, updateTriggers: { getPosition: t },
+            pickable: true, parameters: { depthTest: false } as any, updateTriggers: { getPosition: projVer },
           }),
           new TextLayer<Up>({
-            id: `${ID}-iss-label`, data: [issNow], getPosition: (u) => u.pos,
+            id: `${ID}-iss-label`, data: issArr, getPosition: (u) => u.pos,
             getText: (u) => `ISS  ${Math.round(u.look.el)}°`, getSize: 12, sizeUnits: 'pixels',
             fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 650, characterSet: CHARSET,
             getColor: dark ? [255, 240, 210, 240] : [60, 45, 20, 240], outlineWidth: 2,
             outlineColor: dark ? [10, 12, 24, 220] : [255, 255, 255, 220], fontSettings: { sdf: true },
             getPixelOffset: [12, -12], getTextAnchor: 'start', getAlignmentBaseline: 'bottom',
-            parameters: { depthTest: false } as any, updateTriggers: { getPosition: t, getText: Math.floor(t), getColor: dark },
+            parameters: { depthTest: false } as any, updateTriggers: { getPosition: projVer, getText: projVer, getColor: dark },
           }),
         );
       }

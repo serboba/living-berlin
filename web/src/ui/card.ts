@@ -18,14 +18,14 @@ const fieldNodes = (rows: [string, string][]) => rows.flatMap(([k, v]) => { cons
 
 export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) => void }) {
   const kind = h('span', { class: 'lb-card-kind' });
-  const title = h('h2', { class: 'lb-card-title', id: 'lb-card-title' });
+  const title = h('h2', { class: 'lb-card-title', id: 'lb-card-title', 'aria-live': 'polite' });
   const subtitle = h('p', { class: 'lb-card-sub' });
   const fields = h('dl', { class: 'lb-card-fields' });
   const followLabel = h('span', { text: 'Follow' });
   const followBtn = h('button', { class: 'lb-btn lb-btn--primary', type: 'button', 'aria-pressed': 'false', title: 'Keep the camera on this' }, icon('follow'), followLabel);
   const closeBtn = h('button', { class: 'lb-iconbtn lb-card-close', type: 'button', 'aria-label': 'Close details (Esc)' }, icon('close'));
   const gone = h('p', { class: 'lb-card-gone', hidden: true, text: 'No longer on the map: this trip has ended or the data was refreshed.' });
-  const el = h('aside', { class: 'lb-card lb-glass', role: 'region', 'aria-labelledby': 'lb-card-title', 'aria-live': 'polite', hidden: true },
+  const el = h('aside', { class: 'lb-card lb-glass', role: 'region', 'aria-labelledby': 'lb-card-title', hidden: true },
     h('div', { class: 'lb-card-accent' }),
     h('header', { class: 'lb-card-head' }, h('div', { class: 'lb-card-heading' }, kind, title, subtitle), closeBtn),
     fields,
