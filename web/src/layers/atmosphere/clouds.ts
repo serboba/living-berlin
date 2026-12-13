@@ -79,6 +79,10 @@ export class CloudField {
   private mapping = iconMapping();
   private clouds: Instance[] = [];
   private shadows: Instance[] = [];
+  private camKey = '';
+  private coverAt: CoverageAt | null = null;
+  private placedAt = -Infinity;
+  private cached: Layer[] | null = null;
   /** Number of sprites drawn last frame (for perf notes). */
   count = 0;
   shadowCount = 0;
@@ -93,9 +97,21 @@ export class CloudField {
 
   update(i: CloudInputs): void {
     const { cam } = i;
+    const atlas = this.atlas;
     this.ensureAtlas(i.sunAlt, i.overcast);
+    // Clouds are world objects (deck.gl projects them), so while the camera is still they only need re-placing as
+    // fast as the drift moves them on screen (~0.75 px per update), not every frame. That skips both this loop and
+    // deck.gl's attribute re-upload for most frames (big battery saving on phones).
+    const dist = Math.hypot(cam.cx - cam.x, cam.cy - cam.y, cam.alt);
+    const camKey = `${cam.x}|${cam.y}|${cam.alt}|${cam.bearing}|${cam.pitch}|${cam.w}|${cam.h}|${i.overcast}|${Math.round(i.sunAlt * 4)}`;
+    const pxPerSec = (Math.hypot(i.windX, i.windY) * 1.6 * cam.f) / Math.max(1, dist);
+    const every = Math.min(0.25, 0.75 / Math.max(1e-6, pxPerSec));
+    if (atlas === this.atlas && camKey === this.camKey && i.coverAt === this.coverAt && i.tSec - this.placedAt < every && i.tSec >= this.placedAt) return;
+    this.camKey = camKey; this.coverAt = i.coverAt; this.placedAt = i.tSec; this.cached = null;
     const clouds: Instance[] = [], shadows: Instance[] = [];
-    const L = Math.log2(Math.max(1, cam.alt) / ALT_REF);
+    // Octave from the camera altitude, or (looking towards the horizon, pitch > ~65°) from its distance to the map
+    // centre: otherwise the tile is smaller than the view distance and every cloud fades out at high pitch.
+    const L = Math.log2(Math.max(1, cam.alt, dist * 0.42) / ALT_REF);
     const k0 = Math.max(-1, Math.min(4, Math.floor(L)));
     const frac = L < -1 ? 0 : L > 5 ? 1 : L - k0;
     const day = sstep(4, 14, i.sunAlt);
@@ -159,6 +175,7 @@ export class CloudField {
 
   layers(): Layer[] {
     if (!this.atlas) return [];
+    if (this.cached) return this.cached;
     const common = {
       iconAtlas: this.atlas as any, iconMapping: this.mapping, sizeUnits: 'meters' as const, alphaCutoff: 0.002,
       getPosition: (d: Instance) => d.position, getSize: (d: Instance) => d.size, getIcon: (d: Instance) => String(d.sprite),
@@ -168,9 +185,9 @@ export class CloudField {
     // Cloud billboards always sit above the city (≥ ~300 m), but a screen-facing quad dips into the depth of the
     // ground and buildings below it and would get clipped: draw them without a depth test.
     const sky = { ...common, parameters: { depthWriteEnabled: false, depthCompare: 'always' } as any };
-    return [
+    return (this.cached = [
       new IconLayer<Instance>({ ...common, id: 'atmo-cloud-shadows', data: this.shadows, billboard: false }),
       new IconLayer<Instance>({ ...sky, id: 'atmo-clouds', data: this.clouds, billboard: true }),
-    ];
+    ]);
   }
 }

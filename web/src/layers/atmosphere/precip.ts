@@ -100,30 +100,11 @@ export class PrecipOverlay {
     const { cam } = i;
     const dt = this.lastT ? Math.min(0.05, (nowMs - this.lastT) / 1000) : 0;
     this.lastT = nowMs;
-    this.resize(cam);
-    const ctx = this.ctx;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.clearRect(0, 0, cam.w, cam.h);
-    this.canvas.style.display = this.visible ? '' : 'none';
     this.updateLightning(i, nowMs);
-    if (!this.visible) { this.drawn = 0; return; }
-
-    // ---- veils: mist / fog, overcast lid towards the horizon ----
-    const nightTint = (dayC: number[], nightC: number[]) => dayC.map((c, k) => Math.round(nightC[k] + (c - nightC[k]) * i.day));
     const horizon = sstep(35, 72, cam.pitch);
     const wetHaze = i.kind === 'none' ? 0 : Math.min(1, i.rate / 6);
-    if (i.fog > 0.02 || i.overcast > 0.05 || wetHaze > 0) {
-      const [r, g, b] = nightTint([206, 211, 218], [34, 38, 50]);
-      const top = Math.min(0.85, i.fog * 0.75 * (0.4 + 0.6 * horizon) + i.overcast * 0.22 * horizon + wetHaze * 0.25);
-      const grad = ctx.createLinearGradient(0, 0, 0, cam.h * (0.35 + 0.45 * i.fog));
-      grad.addColorStop(0, `rgba(${r},${g},${b},${top})`);
-      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, cam.w, cam.h);
-      const veil = i.fog * 0.28 + wetHaze * 0.06;
-      if (veil > 0.01) { ctx.fillStyle = `rgba(${r},${g},${b},${veil})`; ctx.fillRect(0, 0, cam.w, cam.h); }
-    }
-
-    // ---- particles ----
+    const top = Math.min(0.85, i.fog * 0.75 * (0.4 + 0.6 * horizon) + i.overcast * 0.22 * horizon + wetHaze * 0.25);
+    const veil = i.fog * 0.28 + wetHaze * 0.06;
     const rate = Math.max(0, i.rate);
     let target = 0;
     if (i.kind === 'rain') target = 260 + 850 * Math.sqrt(Math.min(rate, 12));
@@ -131,6 +112,32 @@ export class PrecipOverlay {
     else if (i.kind === 'sleet') target = 360 + 800 * Math.sqrt(Math.min(rate, 8));
     if (this.reducedMotion) target *= 0.4;
     target = Math.min(MAX, Math.round(target));
+    // Nothing to draw (dry, clear, or looking straight down under a plain overcast): clear once, then hide the
+    // canvas, so a full-screen transparent layer isn't cleared and composited every frame.
+    const blank = !this.visible || (top <= 0.005 && veil <= 0.01 && !this.alive && !target);
+    this.canvas.style.display = blank ? 'none' : '';
+    if (blank) {
+      this.drawn = 0;
+      if (!this.visible) this.alive = 0;
+      return;
+    }
+    this.resize(cam);
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, cam.w, cam.h);
+
+    // ---- veils: mist / fog, overcast lid towards the horizon ----
+    const nightTint = (dayC: number[], nightC: number[]) => dayC.map((c, k) => Math.round(nightC[k] + (c - nightC[k]) * i.day));
+    if (top > 0.005 || veil > 0.01) {
+      const [r, g, b] = nightTint([206, 211, 218], [34, 38, 50]);
+      const grad = ctx.createLinearGradient(0, 0, 0, cam.h * (0.35 + 0.45 * i.fog));
+      grad.addColorStop(0, `rgba(${r},${g},${b},${top})`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, cam.w, cam.h);
+      if (veil > 0.01) { ctx.fillStyle = `rgba(${r},${g},${b},${veil})`; ctx.fillRect(0, 0, cam.w, cam.h); }
+    }
+
+    // ---- particles ----
     // Ease the population (fade in/out instead of popping).
     const prev = this.alive;
     const diff = target - this.alive;

@@ -246,12 +246,18 @@ export function createAtmosphere(opts: AtmosphereOptions = {}): AtmosphereContro
     const modelRate = near?.precip == null ? null : clouds?.data?.source === 'open-meteo' ? near.precip * 4 : near.precip; // 15-min sums → mm/h
     const stationRate = obs?.precipitation ?? null;
     kind = precipKind(condition, code);
+    // Radar sees precipitation the observation/model doesn't report: pick its type from the temperature, and tell
+    // the grade (below) about it too, so the map gets wet/snowy streets to match the falling particles.
+    let derived = false;
     if (kind === 'none' && radarRate !== null && radarRate >= 0.3) {
       const t = obs?.temperature ?? null;
       kind = t === null ? 'rain' : t <= 0.5 ? 'snow' : t <= 2.5 ? 'sleet' : 'rain';
+      derived = true;
     }
+    // Radar where the camera looks wins, but light snow often slips under the radar: while the station reports
+    // precipitation falling, don't let a radar "0" turn it into a token drizzle.
     rate = radarRate ?? stationRate ?? modelRate ?? 0;
-    if (kind !== 'none') rate = Math.max(rate, 0.15);
+    if (kind !== 'none') rate = Math.max(rate, stationRate ?? 0, 0.15);
     const visibility = obs && (obs as any).visibility != null ? (obs as any).visibility as number : near?.visibility ?? null;
 
     if (preview) {
@@ -266,7 +272,7 @@ export function createAtmosphere(opts: AtmosphereOptions = {}): AtmosphereContro
     const pk = preview?.kind;
     let g = pk !== undefined
       ? weatherGradeFrom({ cover, code: null, condition: pk === 'none' ? 'dry' : pk, precipRate: rate, visibility: null })
-      : weatherGradeFrom({ cover, code, condition, precipRate: rate, visibility });
+      : weatherGradeFrom({ cover, code, condition: derived ? kind : condition, precipRate: rate, visibility });
     if (preview?.storm !== undefined) g = { ...g, storm: preview.storm, overcast: preview.storm ? 1 : g.overcast };
     if (preview?.fog !== undefined) g = { ...g, fog: preview.fog };
     grade = g;
