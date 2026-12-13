@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Runner, isStale } from './core/connector.ts';
 import { brightskyRadar } from './connectors/brightsky-radar.ts';
 import { nextbike } from './connectors/nextbike.ts';
+import { brightskyWeather } from './connectors/brightsky-weather.ts';
 import { vbbGtfsRt } from './connectors/vbb-gtfsrt.ts';
 import { TransitService } from './transit/service.ts';
 
@@ -20,6 +21,7 @@ const DISABLE = process.env.DISABLE_CONNECTORS ? new RegExp(process.env.DISABLE_
 const runner = new Runner();
 const radar = DISABLE?.test('brightsky-radar') ? null : runner.add(brightskyRadar);
 const bikes = DISABLE?.test('nextbike') ? null : runner.add(nextbike);
+const weather = DISABLE?.test('brightsky-weather') ? null : runner.add(brightskyWeather);
 const rt = DISABLE?.test('vbb-gtfsrt') ? null : runner.add(vbbGtfsRt);
 const transit = new TransitService(path.join(DATA_DIR, 'transit-index.json.gz'));
 if (!DISABLE?.test('transit')) transit.start();
@@ -86,6 +88,7 @@ const server = http.createServer((req, res) => {
     }
     if (p === '/api/radar') return send(req, res, 200, { ...layerMeta(radar), data: radar?.data ?? null }, 60);
     if (p === '/api/bikes') return send(req, res, 200, { ...layerMeta(bikes), data: bikes?.data ?? null }, 15);
+    if (p === '/api/weather') return send(req, res, 200, { ...layerMeta(weather), data: weather?.data ?? null }, 60);
     if (p === '/api/transit/routes') {
       return send(req, res, 200, { version: transit.engine?.index.generated ?? null, routes: transit.routes() }, 300);
     }

@@ -28,8 +28,12 @@
   },
   "devDependencies": {
     "@deck.gl/core": "^9.4.2",
+    "@deck.gl/extensions": "^9.4.2",
+    "@deck.gl/geo-layers": "^9.4.2",
     "@deck.gl/layers": "^9.4.2",
     "@deck.gl/mapbox": "^9.4.2",
+    "@deck.gl/mesh-layers": "^9.4.2",
+    "@fontsource-variable/mona-sans": "^5.3.1",
     "@types/node": "^26.6.12",
     "@types/unzipper": "^0.10.11",
     "concurrently": "^10.1.0",
