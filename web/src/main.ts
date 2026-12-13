@@ -45,8 +45,10 @@ const map = new maplibregl.Map({
 });
 
 (window as any).__map = map;
-const overlay = new MapboxOverlay({ interleaved: true, layers: [], onClick: onPick, getCursor: ({ isHovering }) => (isHovering ? 'pointer' : 'grab') });
+const overlay = new MapboxOverlay({ interleaved: true, layers: [], pickingRadius: 12, onClick: onPick, getCursor: ({ isHovering }) => (isHovering ? 'pointer' : 'grab') });
 map.addControl(overlay as unknown as maplibregl.IControl);
+// Debug/test hook (used by headless checks): picking and controllers.
+(window as any).__lb = { overlay, controllers };
 
 const hud = mountHud({
   map,
@@ -66,7 +68,16 @@ hud.showSelection = (sel) => {
   showCard(sel);
 };
 function onPick(info: PickingInfo) {
-  const sel = info.object ? controllers.map((c) => c.select?.(info) ?? null).find(Boolean) ?? null : null;
+  // Layers with binary attributes (vehicles, planes) report no info.object, only layer + index; each controller's
+  // select() checks its own layer ids, so ask them whenever something was picked.
+  const picked = !!info.layer && (info.object != null || info.index >= 0);
+  let sel: Selection | null = null;
+  if (picked) {
+    for (const c of controllers) {
+      try { sel = c.select?.(info) ?? null; } catch (e) { console.warn(`[select] ${c.id}:`, e); }
+      if (sel) break;
+    }
+  }
   hud.showSelection(sel);
 }
 
