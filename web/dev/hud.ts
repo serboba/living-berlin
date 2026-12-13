@@ -45,8 +45,10 @@ const transit: LayerController = {
 
 function mockSelection(d: Dot): Selection {
   return {
-    kind: 'vehicle', key: `trip-${d.id}`, title: `${d.line} → S+U Pankow`, subtitle: 'U-Bahn, 2 min late', color: d.color,
-    fields: [['Next stop', 'Alexanderplatz'], ['Arrives', '14:37 (+2)'], ['Previous stop', 'Klosterstraße'], ['Speed', '34 km/h'], ['Trip', `#${1200 + d.id}`]],
+    kind: 'vehicle', key: `trip-${d.id}`, title: `${d.line} → S+U Pankow`, color: d.color,
+    // Getters, like the real transit layer: values change while the card is open.
+    get subtitle() { return `U-Bahn, ${Math.floor(Date.now() / 4000) % 4} min late`; },
+    get fields(): [string, string][] { return [['Next stop', 'Alexanderplatz'], ['Arrives', `in ${60 - new Date().getSeconds()} s`], ['Previous stop', 'Klosterstraße'], ['Speed', `${30 + (new Date().getSeconds() % 9)} km/h`], ['Trip', `#${1200 + d.id}`]]; },
     position: () => dotPos(d, Date.now()),
   };
 }

@@ -134,17 +134,17 @@ html.lb-root #map { position: absolute; inset: 0; }
 .lb-dock-foot { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px 8px 8px; border-top: 1px solid var(--lb-line); }
 
 /* quick filter chips */
-.lb-chips { display: flex; gap: 4px; padding: 2px 12px 10px; overflow-x: auto; scrollbar-width: none; flex: none; }
+.lb-chips { display: flex; gap: 3px; padding: 2px 10px 10px; overflow-x: auto; scrollbar-width: none; flex: none; }
 .lb-chips::-webkit-scrollbar { display: none; }
 .lb-chip {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 7px 0 9px; flex: 1 0 auto; border-radius: 99px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; padding: 0 5px 0 8px; flex: 1 0 auto; border-radius: 99px; cursor: pointer;
   font-size: 11.5px; font-weight: 580; color: var(--lb-soft); background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.09);
   transition: background 0.2s, color 0.2s, border-color 0.2s;
 }
 .lb-chip:hover { background: rgba(255, 255, 255, 0.08); color: var(--lb-text); }
 .lb-chip[data-group='All'] .lb-chip-n { display: none; }
 .lb-chip[data-group='All'] { padding: 0 10px; }
-.lb-chip-n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--lb-muted); background: rgba(255, 255, 255, 0.07); }
+.lb-chip-n { min-width: 15px; height: 15px; padding: 0 3px; border-radius: 99px; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--lb-muted); background: rgba(255, 255, 255, 0.07); }
 .lb-chip[aria-pressed='true'] { color: var(--lb-accent-ink); background: var(--lb-accent); border-color: transparent; }
 .lb-chip[aria-pressed='true'] .lb-chip-n { color: var(--lb-accent-ink); background: rgba(0, 0, 0, 0.14); }
 
@@ -506,6 +506,8 @@ kbd, .lb-hud kbd {
   .lb-expand { width: 34px; height: 34px; }
   .lb-stat { min-width: 0; }
   .lb-stat-unpin { display: none !important; }
+  .lb-stats { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  .lb-chip { padding: 0 8px 0 10px; }
 
   /* card → bottom sheet above the dock */
   .lb-zone--right { top: auto; bottom: 0; left: 0; right: 0; width: auto; z-index: 4; }

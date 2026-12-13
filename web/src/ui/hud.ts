@@ -92,7 +92,10 @@ export function mountHud(opts: MountHudOptions): Hud {
     refresh();
     applyTheme();
     const sel = card.selection;
-    if (sel && !sel.position()) { card.markGone(); camera.stopFollow(); }
+    if (sel) {
+      card.refresh();
+      if (!sel.position()) { card.markGone(); camera.stopFollow(); }
+    }
   };
   tick();
   // Align ticks to the wall-clock second so the clock never skips.

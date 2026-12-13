@@ -59,6 +59,7 @@ export function normalizeAdsb(raw: any): { now: number; aircraft: Aircraft[] } {
     const ground = a.alt_baro === 'ground';
     const seenPos = num(a.seen_pos) ?? num(a.seen) ?? 0;
     if (seenPos > 60) continue; // position older than a minute at the receiver: not "live"
+    if (typeof a.category === 'string' && /^C/.test(a.category)) continue; // C* = surface vehicles and obstacles, not aircraft
     out.push({
       hex: hex.toLowerCase(),
       flight: str(a.flight),

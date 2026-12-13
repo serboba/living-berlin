@@ -61,6 +61,20 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       setText(followLabel, on ? 'Following' : 'Follow');
       el.classList.toggle('is-following', on);
     },
+    /** Re-read the selection's getters (title, subtitle, fields change as data arrives) without re-animating. */
+    refresh() {
+      if (!sel) return;
+      setText(title, sel.title);
+      const sub = sel.subtitle ?? '';
+      setText(subtitle, sub);
+      subtitle.hidden = !sub;
+      const rows = sel.fields;
+      if (fields.children.length === rows.length * 2) {
+        rows.forEach(([k, v], i) => { setText(fields.children[i * 2], k); setText(fields.children[i * 2 + 1], v); });
+      } else {
+        fields.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
+      }
+    },
     markGone() {
       gone.hidden = false;
       followBtn.disabled = true;

@@ -59,7 +59,6 @@ export function buildingPattern(): E {
 
 /** `windows`: use the lit-windows wall pattern (needs ensureWindowImages first). */
 export function buildLayers(p: Palette, windows = false): LayerSpecification[] {
-  const roadClassesMajor = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'];
   const roadLine = (id: string, filter: E, color: string, w: E, extra: Partial<LayerSpecification> & { paint?: Record<string, unknown> } = {}): LayerSpecification => ({
     id, type: 'line', source: SRC, 'source-layer': 'transportation', filter,
     layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -121,7 +120,7 @@ export function buildLayers(p: Palette, windows = false): LayerSpecification[] {
     // tunnels: faint ghost of the road
     roadLine('tunnel-major', ['all', isBrunnel('tunnel'), cls('motorway', 'trunk', 'primary', 'secondary')], p.roadSecondary, wSec, { minzoom: 12, paint: { 'line-opacity': 0.35, 'line-dasharray': [1, 1] } }),
     // night: warm sodium glow under the major roads
-    roadLine('road-glow', ['all', ['!=', ['coalesce', get('brunnel'), ''], 'tunnel'], cls(...roadClassesMajor)], p.glow, glowW, { minzoom: 10, layout: { visibility: glowOn, 'line-cap': 'round', 'line-join': 'round' } as never, paint: { 'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 4, 14, 10, 17, 22], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, p.glowOpacity * 0.5, 14, p.glowOpacity * 0.35, 17, p.glowOpacity * 0.25] } }),
+    roadLine('road-glow', ['all', ['!=', ['coalesce', get('brunnel'), ''], 'tunnel'], cls('motorway', 'trunk', 'primary')], p.glow, glowW, { minzoom: 10, layout: { visibility: glowOn, 'line-cap': 'round', 'line-join': 'round' } as never, paint: { 'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 4, 14, 10, 17, 22], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10, p.glowOpacity * 0.5, 14, p.glowOpacity * 0.35, 17, p.glowOpacity * 0.25] } }),
     ...roadSet('road', notBrunnel),
     ...roadSet('bridge', isBrunnel('bridge')),
 
