@@ -9,7 +9,9 @@ import { brightskyRadar } from './connectors/brightsky-radar.ts';
 import { nextbike } from './connectors/nextbike.ts';
 import { brightskyWeather } from './connectors/brightsky-weather.ts';
 import { vbbGtfsRt } from './connectors/vbb-gtfsrt.ts';
+import { openMeteoClouds } from './connectors/openmeteo-clouds.ts';
 import { TransitService } from './transit/service.ts';
+import type { Mode } from '../../shared/transit.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = +(process.env.PORT || 8787);
@@ -23,6 +25,7 @@ const radar = DISABLE?.test('brightsky-radar') ? null : runner.add(brightskyRada
 const bikes = DISABLE?.test('nextbike') ? null : runner.add(nextbike);
 const weather = DISABLE?.test('brightsky-weather') ? null : runner.add(brightskyWeather);
 const rt = DISABLE?.test('vbb-gtfsrt') ? null : runner.add(vbbGtfsRt);
+const clouds = DISABLE?.test('openmeteo-clouds') ? null : runner.add(openMeteoClouds);
 const transit = new TransitService(path.join(DATA_DIR, 'transit-index.json.gz'));
 if (!DISABLE?.test('transit')) transit.start();
 
@@ -89,6 +92,7 @@ const server = http.createServer((req, res) => {
     if (p === '/api/radar') return send(req, res, 200, { ...layerMeta(radar), data: radar?.data ?? null }, 60);
     if (p === '/api/bikes') return send(req, res, 200, { ...layerMeta(bikes), data: bikes?.data ?? null }, 15);
     if (p === '/api/weather') return send(req, res, 200, { ...layerMeta(weather), data: weather?.data ?? null }, 60);
+    if (p === '/api/clouds') return send(req, res, 200, { ...layerMeta(clouds), data: clouds?.data ?? null }, 300);
     if (p === '/api/transit/routes') {
       return send(req, res, 200, { version: transit.engine?.index.generated ?? null, routes: transit.routes() }, 300);
     }
@@ -101,9 +105,13 @@ const server = http.createServer((req, res) => {
         ...(snap ?? { t0: null, t1: null, vehicles: [], counts: {}, withRealtime: 0 }),
       });
     }
+    if (p === '/api/transit/lines') {
+      const modes = (url.searchParams.get('modes') ?? 'ubahn,sbahn,tram,rail,ferry').split(',').filter((m) => /^(ubahn|sbahn|tram|bus|ferry|rail)$/.test(m)) as Mode[];
+      return send(req, res, 200, { version: transit.engine?.index.generated ?? null, lines: transit.lines(modes) }, 3600);
+    }
     if (p.startsWith('/api/transit/trip/')) {
-      const d = transit.engine?.describe(decodeURIComponent(p.slice('/api/transit/trip/'.length)));
-      return d ? send(req, res, 200, d, 300) : send(req, res, 404, { error: 'unknown trip' });
+      const d = transit.engine?.tripDetail(decodeURIComponent(p.slice('/api/transit/trip/'.length)), rt?.data ?? null);
+      return d ? send(req, res, 200, d, 10) : send(req, res, 404, { error: 'unknown trip' });
     }
     if (p.startsWith('/api/')) return send(req, res, 404, { error: 'not found' });
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();

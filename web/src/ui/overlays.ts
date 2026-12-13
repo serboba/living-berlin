@@ -1,0 +1,71 @@
+// Credits drawer and keyboard shortcuts overlay.
+import { h } from './dom.ts';
+import { icon } from './icons.ts';
+
+function panel(id: string, titleText: string, cls: string, body: HTMLElement[], onClose: () => void) {
+  const close = h('button', { class: 'lb-iconbtn', type: 'button', 'aria-label': `Close ${titleText.toLowerCase()}` }, icon('close'));
+  close.addEventListener('click', onClose);
+  const el = h('div', { class: `lb-sheet ${cls} lb-glass`, id, role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': `${id}-title`, hidden: true },
+    h('header', { class: 'lb-sheet-head' }, h('h2', { id: `${id}-title`, text: titleText }), close),
+    ...body);
+  return { el, close };
+}
+
+function toggler(el: HTMLElement, focusEl: HTMLElement, onOpen?: () => void) {
+  let returnTo: HTMLElement | null = null;
+  return {
+    get open() { return !el.hidden; },
+    show() {
+      if (!el.hidden) return;
+      returnTo = document.activeElement as HTMLElement | null;
+      onOpen?.();
+      el.hidden = false;
+      requestAnimationFrame(() => el.classList.add('is-in'));
+      focusEl.focus();
+    },
+    hide() {
+      if (el.hidden) return;
+      el.classList.remove('is-in');
+      setTimeout(() => { el.hidden = true; }, 220);
+      returnTo?.focus?.();
+    },
+  };
+}
+
+export function createCredits(credits: () => Promise<string[]>) {
+  const list = h('ul', { class: 'lb-credits-list' });
+  const note = h('p', { class: 'lb-credits-note', text: 'Vehicle positions are estimated from the timetable and live delay predictions, not GPS. Not for navigation.' });
+  const inner = h('div', { class: 'lb-sheet-body' }, list, note);
+  let ctl: ReturnType<typeof toggler>;
+  const p = panel('lb-credits', 'Data & credits', 'lb-credits', [inner], () => ctl.hide());
+  const load = async () => {
+    try {
+      const items = await credits();
+      list.replaceChildren(...items.map((c) => h('li', { text: c })));
+    } catch {
+      list.replaceChildren(h('li', { class: 'lb-muted', text: 'Credits could not be loaded. Reopen this panel to try again.' }));
+    }
+  };
+  ctl = toggler(p.el, p.close, load);
+  return { el: p.el, ...ctl, get open() { return ctl.open; }, show: ctl.show, hide: ctl.hide, toggle: () => (ctl.open ? ctl.hide() : ctl.show()) };
+}
+
+const KEYS: [string[], string][] = [
+  [['1', '–', '8'], 'Fly to a camera view'],
+  [['T'], 'Start or stop the orbit tour'],
+  [['Space'], 'Play or pause the rain radar'],
+  [['L'], 'Show or hide the layer panel'],
+  [['Esc'], 'Close details and stop following'],
+  [['?'], 'Show this list'],
+];
+
+export function createShortcuts() {
+  const rows = h('dl', { class: 'lb-keys' }, ...KEYS.flatMap(([keys, what]) => [
+    h('dt', {}, ...keys.map((k) => (k === '–' ? h('span', { class: 'lb-keys-to', text: 'to' }) : h('kbd', { text: k })))),
+    h('dd', { text: what }),
+  ]));
+  let ctl: ReturnType<typeof toggler>;
+  const p = panel('lb-shortcuts', 'Keyboard shortcuts', 'lb-shortcuts', [h('div', { class: 'lb-sheet-body' }, rows, h('p', { class: 'lb-muted', text: 'Drag to pan, right-drag or Ctrl-drag to tilt and rotate.' }))], () => ctl.hide());
+  ctl = toggler(p.el, p.close);
+  return { el: p.el, get open() { return ctl.open; }, show: ctl.show, hide: ctl.hide, toggle: () => (ctl.open ? ctl.hide() : ctl.show()) };
+}

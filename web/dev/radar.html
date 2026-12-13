@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8" /><title>dev: radar</title>
+<style>
+  #ctl { position: absolute; z-index: 5; left: 12px; bottom: 12px; right: 12px; display: flex; gap: 10px; align-items: center;
+    font: 13px system-ui; background: rgba(15,20,30,.78); color: #fff; padding: 8px 12px; border-radius: 10px; }
+  #ctl input { flex: 1 }
+  #info { position: absolute; z-index: 5; left: 12px; top: 12px; font: 13px system-ui; background: rgba(15,20,30,.78); color: #fff; padding: 8px 12px; border-radius: 10px; white-space: pre; }
+</style></head>
+<body>
+<div id="map"></div>
+<div id="info"></div>
+<div id="ctl"><button id="play">Pause</button><input id="slider" type="range" min="0" max="0" value="0" /><span id="time"></span></div>
+<script type="module">
+  import { createHarness } from './harness.ts';
+  import { createRadarLayer } from '../src/layers/radar.ts';
+  import { createWeather } from '../src/layers/weather.ts';
+  const radar = createRadarLayer();
+  const weather = createWeather();
+  window.__radar = radar;
+  createHarness([radar]);
+  weather.start();
+  const q = new URLSearchParams(location.search);
+  const slider = document.getElementById('slider'), time = document.getElementById('time'), play = document.getElementById('play');
+  const sync = () => {
+    const fr = radar.frames(); slider.max = String(Math.max(0, fr.length - 1)); slider.value = String(radar.frameIndex());
+    const f = fr[radar.frameIndex()];
+    time.textContent = f ? f.t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + (f.forecast ? ' forecast' : '') : '';
+    play.textContent = radar.playing() ? 'Pause' : 'Play';
+  };
+  radar.onChange(() => {
+    sync();
+    if (q.has('frame') && radar.frames().length && !window.__set) { window.__set = 1; radar.setPlaying(false); radar.setFrame(+q.get('frame')); }
+  });
+  slider.oninput = () => { radar.setPlaying(false); radar.setFrame(+slider.value); };
+  play.onclick = () => radar.setPlaying(!radar.playing());
+  setInterval(() => {
+    const m = radar.meta(), w = weather.get();
+    document.getElementById('info').textContent = `${m.summary}\n${JSON.stringify(m.stats ?? {})}\n${(m.legend ?? []).map((l) => l.label).join(' | ')}\n` +
+      (w ? `${w.temperature}°C ${w.condition} ${w.icon} wind ${w.windSpeed} km/h @${w.station}` : 'weather …');
+  }, 500);
+</script>
+</body>
+</html>

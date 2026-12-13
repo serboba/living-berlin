@@ -1,0 +1,227 @@
+// Bike share: nextbike Berlin (GBFS, served by /api/bikes).
+// City scale: a soft MapLibre heatmap glow of available bikes. Close up (zoom ≳ 13.5): stations as small extruded
+// columns (height ∝ bikes available, colour = availability) plus free-floating bikes as tiny dots. The two crossfade
+// over one zoom level.
+import { ColumnLayer, ScatterplotLayer } from '@deck.gl/layers';
+import type { Layer, PickingInfo } from '@deck.gl/core';
+import type maplibregl from 'maplibre-gl';
+import { getJSON, type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
+import { overlayBeforeId } from '../map/style.ts';
+
+/** [lon, lat, bikesAvailable, docksAvailable, capacity, name] */
+type Station = [number, number, number, number, number, string];
+interface BikeData {
+  stations: Station[];
+  free: [number, number][];
+  totals: { stations: number; bikesAtStations: number; freeBikes: number };
+  lastUpdated: number;
+}
+interface ApiBikes { updated: number | null; stale: boolean; error: string | null; data: BikeData | null }
+
+const POLL_MS = 60_000;
+const SRC = 'bikes-heat';
+const HEAT = 'bikes-heat';
+/** Zoom range of the crossfade between the city glow and the 3D stations. */
+const FADE_FROM = 12.9;
+const FADE_TO = 13.9;
+
+// Availability colours: readable on light and dark bases (mid luminance, saturated).
+const C_GOOD: [number, number, number] = [22, 196, 140];
+const C_LOW: [number, number, number] = [245, 166, 35];
+const C_EMPTY: [number, number, number] = [235, 77, 90];
+const C_FREE: [number, number, number] = [80, 220, 190];
+const hex = (c: number[]) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
+
+function stationColor(s: Station): [number, number, number] {
+  return s[2] === 0 ? C_EMPTY : s[2] <= 2 ? C_LOW : C_GOOD;
+}
+const stationKey = (s: Station) => `${s[5]}@${s[0].toFixed(5)},${s[1].toFixed(5)}`;
+const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+
+function heatGeoJSON(d: BikeData | null): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const s of d?.stations ?? []) {
+    if (s[2] > 0) features.push({ type: 'Feature', properties: { w: s[2] }, geometry: { type: 'Point', coordinates: [s[0], s[1]] } });
+  }
+  for (const b of d?.free ?? []) features.push({ type: 'Feature', properties: { w: 1 }, geometry: { type: 'Point', coordinates: b } });
+  return { type: 'FeatureCollection', features };
+}
+
+export function createBikesLayer(): LayerController {
+  let map: maplibregl.Map | null = null;
+  let data: BikeData | null = null;
+  let byKey = new Map<string, Station>();
+  let selected: string | null = null;
+  let meta: LayerMeta = { updated: null, stale: true, summary: 'Loading bikes…' };
+
+  function ensureHeat(m: maplibregl.Map) {
+    try { addHeat(m); } catch (e) { console.warn('bikes heatmap: style not ready', e); }
+  }
+
+  function addHeat(m: maplibregl.Map) {
+    const src = m.getSource(SRC) as maplibregl.GeoJSONSource | undefined;
+    if (src) src.setData(heatGeoJSON(data));
+    else m.addSource(SRC, { type: 'geojson', data: heatGeoJSON(data) });
+    if (!m.getLayer(HEAT)) {
+      m.addLayer({
+        id: HEAT,
+        type: 'heatmap',
+        source: SRC,
+        maxzoom: FADE_TO + 0.5,
+        paint: {
+          'heatmap-weight': ['interpolate', ['linear'], ['get', 'w'], 0, 0, 12, 1],
+          'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 0.35, 11, 0.6, 13, 1.1],
+          'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 9, 6, 11, 13, 13, 30, 14, 48],
+          'heatmap-color': [
+            'interpolate', ['linear'], ['heatmap-density'],
+            0, 'rgba(22,196,140,0)',
+            0.12, 'rgba(22,196,140,0.10)',
+            0.35, 'rgba(40,205,160,0.26)',
+            0.6, 'rgba(90,225,185,0.40)',
+            0.85, 'rgba(170,245,215,0.52)',
+            1, 'rgba(230,255,245,0.62)',
+          ],
+          'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], FADE_FROM, 0.9, FADE_TO, 0],
+        },
+        layout: { visibility: ctrl.visible ? 'visible' : 'none' },
+      }, overlayBeforeId(m));
+    }
+  }
+
+  async function poll() {
+    try {
+      const r = await getJSON<ApiBikes>('/api/bikes');
+      if (r.data) {
+        data = r.data;
+        byKey = new Map(data.stations.map((s) => [stationKey(s), s]));
+        if (map) ensureHeat(map);
+      }
+      const st = data?.stations ?? [];
+      const empty = st.filter((s) => s[2] === 0).length;
+      const low = st.filter((s) => s[2] > 0 && s[2] <= 2).length;
+      const total = data ? data.totals.bikesAtStations + data.totals.freeBikes : 0;
+      meta = {
+        updated: r.updated,
+        stale: r.stale,
+        error: r.error,
+        summary: data ? `${total.toLocaleString('en')} bikes · ${st.length.toLocaleString('en')} stations` : (r.error ? 'Bikes unavailable' : 'No bike data'),
+        stats: data ? { Bikes: total, Stations: st.length, Empty: empty } : undefined,
+        legend: data
+          ? [
+              { color: hex(C_GOOD), label: '3+ bikes', count: st.length - empty - low },
+              { color: hex(C_LOW), label: '1–2 bikes', count: low },
+              { color: hex(C_EMPTY), label: 'Empty', count: empty },
+              { color: hex(C_FREE), label: 'Free-floating', count: data.totals.freeBikes },
+            ]
+          : undefined,
+      };
+    } catch (e) {
+      meta = { ...meta, stale: true, error: String(e) };
+    }
+  }
+
+  const ctrl: LayerController = {
+    id: 'bikes',
+    label: 'Bike share',
+    visible: true,
+    start(m) {
+      map = m;
+      ensureHeat(m);
+      void poll();
+      setInterval(poll, POLL_MS);
+    },
+    onStyleLoad(m) {
+      map = m;
+      ensureHeat(m);
+    },
+    setVisible(v) {
+      ctrl.visible = v;
+      if (map?.getLayer(HEAT)) map.setLayoutProperty(HEAT, 'visibility', v ? 'visible' : 'none');
+    },
+    meta: () => meta,
+    deckLayers() {
+      if (!data || !ctrl.visible || !map) return [];
+      const zoom = map.getZoom();
+      const a = smooth((zoom - FADE_FROM) / (FADE_TO - FADE_FROM));
+      if (a <= 0.001) return [];
+      const layers: Layer[] = [
+        new ScatterplotLayer<[number, number]>({
+          id: 'bike-free',
+          data: data.free,
+          getPosition: (d) => d,
+          getRadius: 2.2,
+          radiusUnits: 'meters',
+          radiusMinPixels: 1.6,
+          radiusMaxPixels: 5,
+          getFillColor: [...C_FREE, 230],
+          stroked: true,
+          getLineColor: [10, 40, 35, 160],
+          lineWidthMinPixels: 0.6,
+          opacity: a,
+          parameters: { depthWriteEnabled: false },
+        }),
+        new ColumnLayer<Station>({
+          id: 'bike-stations',
+          data: data.stations,
+          diskResolution: 12,
+          radius: 7,
+          extruded: true,
+          getPosition: (s) => [s[0], s[1]],
+          getElevation: (s) => 2.5 + Math.min(s[2], 30) * 3,
+          getFillColor: (s) => {
+            const c = stationColor(s);
+            return stationKey(s) === selected ? [Math.min(255, c[0] + 60), Math.min(255, c[1] + 60), Math.min(255, c[2] + 60), 255] : [...c, 245];
+          },
+          material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [255, 255, 255] },
+          pickable: true,
+          autoHighlight: true,
+          highlightColor: [255, 255, 255, 90],
+          opacity: a,
+          updateTriggers: { getFillColor: selected },
+        }),
+      ];
+      const sel = selected ? byKey.get(selected) : null;
+      if (sel) {
+        layers.push(new ScatterplotLayer<Station>({
+          id: 'bike-selected',
+          data: [sel],
+          getPosition: (s) => [s[0], s[1]],
+          getRadius: 16,
+          radiusUnits: 'meters',
+          radiusMinPixels: 8,
+          filled: false,
+          stroked: true,
+          getLineColor: [255, 255, 255, 230],
+          lineWidthMinPixels: 2,
+          opacity: a,
+          parameters: { depthWriteEnabled: false },
+        }));
+      }
+      return layers;
+    },
+    select(info: PickingInfo): Selection | null {
+      if (info.layer?.id !== 'bike-stations' || !info.object) return null;
+      const s = info.object as Station;
+      const key = stationKey(s);
+      const [lon, lat, bikes, docks, capacity, name] = s;
+      return {
+        kind: 'bikeStation',
+        key,
+        title: name || 'nextbike station',
+        subtitle: `nextbike · ${bikes === 0 ? 'empty' : `${bikes} bike${bikes === 1 ? '' : 's'} available`}`,
+        color: hex(stationColor(s)),
+        fields: [
+          ['Bikes available', String(bikes)],
+          ['Free docks', String(docks)],
+          ['Capacity', capacity ? String(capacity) : '–'],
+        ],
+        position: () => {
+          const cur = byKey.get(key);
+          return cur ? [cur[0], cur[1]] : data ? null : [lon, lat];
+        },
+      };
+    },
+    setSelected(key) { selected = key; },
+  };
+  return ctrl;
+}

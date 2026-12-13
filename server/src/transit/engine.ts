@@ -1,6 +1,6 @@
 // Vehicle position estimation (CLAUDE.md §4.1): timetable + GTFS-RT delays → interpolated position along the shape.
 
-import type { TransitIndex, VehicleRow } from '../../../shared/transit.ts';
+import { lineColor, lineKey, type TransitIndex, type TripDetail, type VehicleRow } from '../../../shared/transit.ts';
 import { bearing, inBerlin } from '../../../shared/geo.ts';
 import type { RTData } from '../connectors/vbb-gtfsrt.ts';
 
@@ -205,13 +205,63 @@ export class TransitEngine {
     return { t0, t1, vehicles, counts, withRealtime };
   }
 
-  /** Headsign and next stop for one trip instance (for popups). */
+  private tripIdx: Map<string, number> | null = null;
+
+  /** Trip index for a trip id (lookup table built on first use). */
+  tripIndex(tripId: string): number {
+    if (!this.tripIdx) {
+      this.tripIdx = new Map();
+      this.index.trips.id.forEach((id, i) => this.tripIdx!.set(id, i));
+    }
+    return this.tripIdx.get(tripId) ?? -1;
+  }
+
+  /** Headsign and route for one trip instance (for popups). */
   describe(key: string): { route: string; mode: string; headsign: string } | null {
     const [tripId] = key.split('|');
-    const i = this.index.trips.id.indexOf(tripId);
+    const i = this.tripIndex(tripId);
     if (i < 0) return null;
     const pat = this.index.patterns[this.index.trips.p[i]];
     const r = this.index.routes[pat.r];
     return { route: r.name, mode: r.mode, headsign: pat.h };
+  }
+
+  /** Full stop list of one trip instance (`tripId|YYYYMMDD`) with scheduled and realtime-predicted times. */
+  tripDetail(key: string, rtData: RTData | null, nowMs = Date.now()): TripDetail | null {
+    const [tripId, ymd] = key.split('|');
+    const i = this.tripIndex(tripId);
+    if (i < 0) return null;
+    const day = /^\d{8}$/.test(ymd ?? '') ? ymd : berlinYmd(nowMs);
+    const base = serviceDayBase(day);
+    const rt = rtData?.trips.get(`${tripId}|${day}`);
+    const { arr, dep, sched, hasRt } = this.times(i, base, rt);
+    const pat = this.index.patterns[this.index.trips.p[i]];
+    const r = this.index.routes[pat.r];
+    const n = arr.length;
+    const now = nowMs / 1000;
+    let next = 0;
+    while (next < n - 1 && dep[next] <= now) next++;
+    const t0 = base + this.index.trips.t0[i];
+    const prof = this.index.profiles[this.index.trips.f[i]];
+    const stops = pat.st.map((s, k) => {
+      const st = this.index.stops[s];
+      // the first stop is about departing, the others about arriving
+      const t = k === 0 ? t0 + prof[1] : sched[k];
+      const p = hasRt ? (k === 0 ? dep[0] : arr[k]) : null;
+      return { name: st.name, lon: st.lon, lat: st.lat, t, p };
+    });
+    return {
+      key: `${tripId}|${day}`,
+      route: r.name,
+      mode: r.mode,
+      color: lineColor(r.name, r.mode, r.color),
+      line: lineKey(r.mode, r.name),
+      headsign: pat.h,
+      origin: stops[0]?.name ?? '',
+      realtime: hasRt,
+      delay: hasRt ? Math.round(arr[next] - sched[next]) : null,
+      next,
+      stops,
+    };
   }
 }
