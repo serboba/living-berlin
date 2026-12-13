@@ -10,7 +10,8 @@ function lightFor(t: Theme): LightSpecification {
   const { altitude, azimuth } = t.sun;
   // Above the horizon: light from the sun. Below: blend to a soft "moon/sky-glow" light from high in the south-west.
   const k = Math.max(0, Math.min(1, (altitude + 2) / 6)); // 0 night .. 1 sun up
-  const sunPolar = Math.max(30, Math.min(78, 90 - altitude));
+  // Keep the light fairly high so roofs stay bright; the low sun still shows in which walls are lit.
+  const sunPolar = Math.max(25, Math.min(58, 90 - altitude));
   const polar = sunPolar * k + 35 * (1 - k);
   const az = k > 0.5 ? azimuth : 215;
   return { anchor: 'map', position: [1.5, az, polar], color: t.palette.lightColor, intensity: t.palette.lightIntensity };

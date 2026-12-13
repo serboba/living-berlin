@@ -25,8 +25,8 @@ const casing = (stops: number[], extra: number): E =>
 
 const HEIGHT: E = ['coalesce', get('render_height'), 10];
 const BASE: E = ['coalesce', get('render_min_height'), 0];
-// Stable per-building variant 0..7 (feature id where present; otherwise derived from height).
-const VARIANT: E = ['%', ['abs', ['round', ['coalesce', ['to-number', ['id'], 0], ['*', HEIGHT, 7.31]]]], 8];
+// Stable per-building variant 0..7. OpenMapTiles ids are osm_id*10 + type, so drop the last digit and scramble.
+const VARIANT: E = ['%', ['floor', ['*', ['%', ['floor', ['/', ['coalesce', ['to-number', ['id'], 0], ['*', HEIGHT, 7.31]], 10]], 9973], 2.6180339]], 8];
 
 /** Per-building colour: height class (low / mid / tall) x 8 variants, some of which are "lit" at night. */
 export function buildingColor(p: Palette): E {
@@ -127,7 +127,7 @@ export function buildLayers(p: Palette): LayerSpecification[] {
       } },
 
     // ---------- labels ----------
-    ...(['point', 'line'] as const).map((pl) => ({ id: `label-water-${pl}`, type: 'symbol', source: SRC, 'source-layer': 'water_name', minzoom: 11,
+    ...(['point', 'line'] as const).map((pl) => ({ id: `label-water-${pl}`, type: 'symbol', source: SRC, 'source-layer': 'water_name', minzoom: 10.5, ...(pl === 'point' ? { maxzoom: 14 } : {}),
       filter: pl === 'line' ? isLine : ['!', isLine],
       layout: { 'text-field': ['coalesce', get('name_de'), get('name')], 'text-font': F_ITAL, 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 16, 14], 'text-letter-spacing': 0.18, 'symbol-placement': pl, 'symbol-spacing': 400, 'text-max-width': 6 },
       paint: { 'text-color': p.waterInk, 'text-halo-color': p.labelHalo, 'text-halo-width': 1.2, 'text-halo-blur': 0.6 } })),

@@ -21,7 +21,7 @@ const UPSAMPLE = 5;
 const FRAME_MS = 620; // time per frame during playback
 const FADE_MS = 420; // crossfade duration (≤ FRAME_MS)
 const END_HOLD_MS = 1400; // pause on the last forecast frame before looping
-const OPACITY = 0.9;
+const OPACITY = 0.88;
 /** 0.01 mm per 5 min → mm/h */
 const TO_MMH = 0.12;
 const BERLIN = { west: 13.08, south: 52.34, east: 13.76, north: 52.68 };
@@ -29,10 +29,10 @@ const BERLIN = { west: 13.08, south: 52.34, east: 13.76, north: 52.68 };
 // Colour ramp in mm/h → RGBA (alpha 0–1). Starts fully transparent so the faintest drizzle only tints the map.
 const RAMP: [number, number, number, number, number][] = [
   [0.04, 150, 195, 255, 0],
-  [0.12, 150, 195, 255, 0.16], // 1 unit: the faintest measurable drizzle
-  [0.4, 115, 170, 255, 0.32],
-  [1.0, 75, 140, 250, 0.48],
-  [2.5, 45, 105, 235, 0.62],
+  [0.12, 160, 205, 255, 0.11], // 1 unit: the faintest measurable drizzle
+  [0.4, 125, 185, 255, 0.2],
+  [1.0, 85, 150, 255, 0.34],
+  [2.5, 55, 115, 240, 0.52],
   [6, 70, 70, 220, 0.72],
   [12, 140, 60, 210, 0.8],
   [25, 220, 60, 160, 0.86],
