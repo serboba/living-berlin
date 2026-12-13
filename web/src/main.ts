@@ -67,7 +67,14 @@ hud.showSelection = (sel) => {
   controllers.forEach((c) => c.setSelected?.(sel?.key ?? null));
   showCard(sel);
 };
-function onPick(info: PickingInfo) {
+/** Moving things win a tap over static points under the same finger (food spots are everywhere in the centre). */
+const PICK_FIRST = ['transit-vehicles', 'transit-halo', 'aircraft-planes', 'aircraft-halo'];
+function onPick(clicked: PickingInfo) {
+  let info = clicked;
+  try {
+    const first = overlay.pickObject({ x: clicked.x, y: clicked.y, radius: 14, layerIds: PICK_FIRST });
+    if (first) info = first;
+  } catch { /* keep the original pick */ }
   // Layers with binary attributes (vehicles, planes) report no info.object, only layer + index; each controller's
   // select() checks its own layer ids, so ask them whenever something was picked.
   const picked = !!info.layer && (info.object != null || info.index >= 0);
