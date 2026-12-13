@@ -40,6 +40,8 @@ export interface LayerController {
   /** Start polling the server API. Called once after the map has loaded. */
   start(map: maplibregl.Map): void;
   setVisible(v: boolean): void;
+  /** Focus view changed (see core/focus.ts): filter and emphasise this layer's content, e.g. transit shows only buses. */
+  setFocus?(f: import('./focus.ts').FocusId): void;
   /** deck.gl layers for the current frame. Called ~30–60 times a second while animating. */
   deckLayers(nowMs: number): Layer[];
   meta(): LayerMeta;

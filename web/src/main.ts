@@ -14,6 +14,8 @@ import { createRadarLayer } from './layers/radar.ts';
 import { createWeather } from './layers/weather.ts';
 import { createAtmosphere } from './layers/atmosphere.ts';
 import { mountHud } from './ui/hud.ts';
+import { focus, focusView, type FocusId } from './core/focus.ts';
+import { applyFocus } from './map/focus.ts';
 
 const transit = createTransitLayer();
 const bikes = createBikesLayer();
@@ -93,9 +95,10 @@ function onPick(clicked: PickingInfo) {
 }
 
 // ---------- lighting: real sun + live weather ----------
-const relight = () => { if (map.isStyleLoaded()) applyTimeOfDay(map, new Date(), grade()); };
+const relight = () => { if (map.isStyleLoaded()) { applyTimeOfDay(map, new Date(), grade()); applyFocus(map, focus.get()); } };
 map.on('style.load', () => {
   applyTimeOfDay(map, new Date(), grade());
+  applyFocus(map, focus.get());
   controllers.forEach((c) => c.onStyleLoad?.(map));
 });
 setInterval(relight, 60_000);
@@ -121,6 +124,25 @@ map.on('load', () => {
     }
   }, 200);
 });
+
+// ---------- focus views (core/focus.ts) ----------
+// A focus view hides every unrelated layer (remembering what was on), dims the city and lets the remaining layer
+// filter itself. Back to "all" restores the previous layer choice.
+let restoreVisible: Set<string> | null = null;
+function setFocus(f: FocusId) {
+  const view = focusView(f);
+  if (f === 'all') {
+    if (restoreVisible) for (const c of controllers) c.setVisible(restoreVisible.has(c.id));
+    restoreVisible = null;
+  } else {
+    restoreVisible ??= new Set(controllers.filter((c) => c.visible).map((c) => c.id));
+    for (const c of controllers) c.setVisible(c.id === 'atmosphere' ? restoreVisible.has(c.id) : view.layers.includes(c.id));
+  }
+  controllers.forEach((c) => c.setFocus?.(f));
+  if (map.isStyleLoaded()) applyFocus(map, f);
+  hud.showSelection(null);
+}
+focus.on(setFocus);
 
 // ---------- frame loop ----------
 function frame() {
