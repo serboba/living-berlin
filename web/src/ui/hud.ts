@@ -4,7 +4,6 @@ import './hud.css';
 import { h } from './dom.ts';
 import { showLoader } from './loading.ts';
 import { createBrand } from './brand.ts';
-import { createStats } from './stats.ts';
 import { createDock } from './dock.ts';
 import { createTimeline } from './timeline.ts';
 import { createCamera } from './camera.ts';
@@ -30,7 +29,6 @@ export function mountHud(opts: MountHudOptions): Hud {
   document.documentElement.classList.add('lb-root');
 
   const brand = createBrand(weather);
-  const stats = createStats(controllers);
   const radarCtl = controllers.find((c) => c.id === 'radar');
   const timeline = radar ? createTimeline(radar) : null;
 
@@ -50,7 +48,7 @@ export function mountHud(opts: MountHudOptions): Hud {
       const W = window.innerWidth, H = window.innerHeight;
       if (r.top > H / 2 + 24 || r.left > W / 2 + 24) return [0, 0];
       if (r.width > W * 0.8) {
-        const top = stats.el.isConnected && !stats.el.hidden ? stats.el.getBoundingClientRect().bottom : 0;
+        const top = brand.el.isConnected ? brand.el.getBoundingClientRect().bottom : 0;
         return [0, (top + r.top) / 2 - H / 2];
       }
       return [r.left / 2 - W / 2, 0];
@@ -76,7 +74,6 @@ export function mountHud(opts: MountHudOptions): Hud {
   const refresh = () => {
     const now = Date.now();
     dock.update(now);
-    stats.update();
     pill.update();
     rail?.update();
     timeline?.setShown(!!radarCtl?.visible && radar!.frames().length > 0 && raining());
@@ -126,7 +123,7 @@ export function mountHud(opts: MountHudOptions): Hud {
 
   root.append(
     h('div', { class: 'lb-zone lb-zone--tl' }, brand.el, dock.el),
-    h('div', { class: 'lb-zone lb-zone--top' }, stats.el, pill.el),
+    h('div', { class: 'lb-zone lb-zone--top' }, pill.el),
     h('div', { class: 'lb-zone lb-zone--right' }, card.el),
     h('div', { class: 'lb-zone lb-zone--bottom' }, timeline?.el ?? null),
     h('div', { class: 'lb-zone lb-zone--rail' }, rail.el),
