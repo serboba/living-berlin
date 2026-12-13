@@ -3,7 +3,7 @@
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 
-export type LayerId = 'transit' | 'bikes' | 'radar';
+export type LayerId = 'transit' | 'bikes' | 'radar' | (string & {});
 
 export interface LayerMeta {
   updated: number | null; // ms epoch of the last successful upstream fetch (server-side)
@@ -33,6 +33,10 @@ export interface LayerController {
   id: LayerId;
   label: string; // "Public transport"
   visible: boolean;
+  /** Accent colour for the HUD card/switch (hex). */
+  color?: string;
+  /** HUD dock section. Core layers: 'Move' (transit, bikes), 'Sky' (radar, atmosphere). */
+  group?: 'Move' | 'City' | 'Nature' | 'Sky';
   /** Start polling the server API. Called once after the map has loaded. */
   start(map: maplibregl.Map): void;
   setVisible(v: boolean): void;

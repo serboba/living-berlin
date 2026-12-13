@@ -26,6 +26,20 @@ const bikes = DISABLE?.test('nextbike') ? null : runner.add(nextbike);
 const weather = DISABLE?.test('brightsky-weather') ? null : runner.add(brightskyWeather);
 const rt = DISABLE?.test('vbb-gtfsrt') ? null : runner.add(vbbGtfsRt);
 const clouds = DISABLE?.test('openmeteo-clouds') ? null : runner.add(openMeteoClouds);
+// Plug-in feeds: every server/src/feeds/<name>.ts default-exports a Connector (or an array of them) and is served at
+// GET /api/feeds/<connector id> as { updated, stale, error, data }. No edits to this file needed to add one.
+const feeds = new Map<string, ReturnType<Runner['add']>>();
+const FEEDS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'feeds');
+for (const f of fs.existsSync(FEEDS_DIR) ? fs.readdirSync(FEEDS_DIR).sort() : []) {
+  if (!/^[a-z0-9].*\.ts$/.test(f) || f.endsWith('.test.ts')) continue; // files starting with _ are helpers
+  try {
+    const mod = await import(path.join(FEEDS_DIR, f));
+    for (const c of [mod.default].flat().filter(Boolean)) if (!DISABLE?.test(c.id)) feeds.set(c.id, runner.add(c));
+  } catch (e) {
+    console.error(`[feeds] could not load ${f}:`, e);
+  }
+}
+
 const transit = new TransitService(path.join(DATA_DIR, 'transit-index.json.gz'));
 if (!DISABLE?.test('transit')) transit.start();
 
@@ -112,6 +126,11 @@ const server = http.createServer((req, res) => {
     if (p.startsWith('/api/transit/trip/')) {
       const d = transit.engine?.tripDetail(decodeURIComponent(p.slice('/api/transit/trip/'.length)), rt?.data ?? null);
       return d ? send(req, res, 200, d, 10) : send(req, res, 404, { error: 'unknown trip' });
+    }
+    if (p.startsWith('/api/feeds/')) {
+      const s = feeds.get(decodeURIComponent(p.slice('/api/feeds/'.length)));
+      if (!s) return send(req, res, 404, { error: 'unknown feed' });
+      return send(req, res, 200, { ...layerMeta(s), data: s.data ?? null }, Math.min(300, Math.max(5, Math.round(s.intervalMs / 4000))));
     }
     if (p.startsWith('/api/')) return send(req, res, 404, { error: 'not found' });
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();

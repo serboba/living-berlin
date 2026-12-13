@@ -45,7 +45,7 @@ export interface AtmosphereController extends Omit<LayerController, 'id'> {
   onGradeChange(cb: (g: WeatherGrade) => void): () => void;
   destroy(): void;
   /** Debug/perf counters: cloud sprites and precipitation particles drawn in the last frame. */
-  stats(): { sprites: number; particles: number };
+  stats(): { sprites: number; shadows: number; particles: number };
 }
 
 type Envelope<T> = { updated: number | null; stale: boolean; error?: string | null; data: T | null };
@@ -226,7 +226,7 @@ export function createAtmosphere(opts: AtmosphereOptions = {}): AtmosphereContro
       return () => pendingLightning.delete(cb);
     },
     onGradeChange(cb) { gradeCbs.add(cb); return () => gradeCbs.delete(cb); },
-    stats: () => ({ sprites: field.count, particles: overlay?.drawn ?? 0 }),
+    stats: () => ({ sprites: field.count, shadows: field.shadowCount, particles: overlay?.drawn ?? 0 }),
     destroy() { timers.forEach(clearInterval); overlay?.destroy(); overlay = null; map = null; },
   };
 

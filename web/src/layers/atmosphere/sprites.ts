@@ -94,7 +94,7 @@ function density(kind: Sprite): Float32Array {
       for (const b of blobs) { const q = 1 - Math.hypot(wu - b.x, wv - b.y) / b.r; if (q > 0) f += q * q; }
       const base = kind === Sprite.Stratus ? 1 : 1 - sstep(0.6, 0.72, v); // flat bottom
       const n = fbm(u * 7, v * 7, seed + 5);
-      d[y * N + x] = sstep(0.12, 0.75, f * base * (0.7 + 0.6 * n) - 0.05);
+      d[y * N + x] = sstep(0.1, 0.6, f * base * (0.7 + 0.6 * n) - 0.05);
     }
   }
   densityCache.set(kind, d);

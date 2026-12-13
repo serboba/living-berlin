@@ -81,6 +81,7 @@ export class CloudField {
   private shadows: Instance[] = [];
   /** Number of sprites drawn last frame (for perf notes). */
   count = 0;
+  shadowCount = 0;
 
   private ensureAtlas(sunAlt: number, overcast: number) {
     const key = `${Math.round(sunAlt / 2)}|${Math.round(overcast * 10)}`;
@@ -124,9 +125,9 @@ export class CloudField {
 
         // Ground shadow (low clouds, daytime, broken cover only: under overcast the light is diffuse).
         if (c.layer === 0 && day > 0) {
-          const sa = 0.2 * base * day * (1 - sstep(0.6, 0.95, i.overcast));
+          const sa = 0.3 * base * day * (1 - sstep(0.6, 0.95, i.overcast));
           if (sa > 0.01) {
-            const off = Math.min(4 * h, h / sunTan);
+            const off = Math.min(1.5 * h, h / sunTan);
             const [lon, lat] = toLonLat(x - Math.sin(az) * off, y - Math.cos(az) * off);
             shadows.push({ position: [lon, lat, 2], size: size * 1.15, sprite: Sprite.Shadow, color: [255, 255, 255, Math.round(sa * 255)], d: 0 });
           }
@@ -134,7 +135,7 @@ export class CloudField {
 
         // Fade clouds that would sit between the camera and the city, or cut through the camera.
         const H = Math.max(120, Math.abs(cam.alt - h));
-        const near = sstep(1.9 * H, 4.2 * H, Math.hypot(x - cam.x, y - cam.y));
+        const near = sstep(2.4 * H, 3.7 * H, Math.hypot(x - cam.x, y - cam.y));
         const through = sstep(0.15 * size, 0.5 * size, Math.abs(cam.alt - h));
         const behind = (x - cam.x) * fx + (y - cam.y) * fy < -size;
         let a = base * near * through * (night > 0.5 ? 0.8 : 1);
@@ -151,6 +152,7 @@ export class CloudField {
     clouds.sort((a, b) => b.d - a.d); // far to near: correct blending without depth writes
     this.clouds = clouds; this.shadows = shadows;
     this.count = clouds.length + shadows.length;
+    this.shadowCount = shadows.length;
   }
 
   layers(): Layer[] {
@@ -161,9 +163,12 @@ export class CloudField {
       getColor: (d: Instance) => d.color, pickable: false,
       parameters: { depthWriteEnabled: false, depthCompare: 'less-equal' } as any,
     };
+    // Cloud billboards always sit above the city (≥ ~300 m), but a screen-facing quad dips into the depth of the
+    // ground and buildings below it and would get clipped: draw them without a depth test.
+    const sky = { ...common, parameters: { depthWriteEnabled: false, depthCompare: 'always' } as any };
     return [
       new IconLayer<Instance>({ ...common, id: 'atmo-cloud-shadows', data: this.shadows, billboard: false }),
-      new IconLayer<Instance>({ ...common, id: 'atmo-clouds', data: this.clouds, billboard: true }),
+      new IconLayer<Instance>({ ...sky, id: 'atmo-clouds', data: this.clouds, billboard: true }),
     ];
   }
 }

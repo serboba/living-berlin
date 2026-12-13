@@ -3,7 +3,8 @@ import { createHarness } from './harness.ts';
 import { createTransitLayer } from '../src/layers/transit.ts';
 import type { Selection } from '../src/core/types.ts';
 
-const transit = createTransitLayer({ network: new URLSearchParams(location.search).get('lines') !== '0' });
+const q = new URLSearchParams(location.search);
+const transit = createTransitLayer({ network: q.get('lines') !== '0', ghost: q.get('ghost') !== '0' });
 const { map, overlay } = createHarness([transit]);
 const info = document.getElementById('info')!;
 let selection: Selection | null = null;

@@ -13,6 +13,7 @@ if (q.has('wx') || q.has('cover') || q.has('rate')) {
   if (wx === 'rain' || wx === 'snow' || wx === 'sleet' || wx === 'none') preview.kind = wx;
   if (wx === 'storm') { preview.kind = 'rain'; preview.storm = true; preview.rate = 6; }
   if (wx === 'fog') { preview.kind = 'none'; preview.fog = 0.85; }
+  if (preview.kind === 'none') preview.rate = 0;
   if (q.has('rate')) preview.rate = +q.get('rate')!;
   else if (preview.kind && preview.kind !== 'none' && preview.rate === undefined) preview.rate = preview.kind === 'snow' ? 1 : 2;
   if (q.has('cover')) preview.cover = +q.get('cover')!;

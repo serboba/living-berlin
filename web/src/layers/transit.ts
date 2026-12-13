@@ -31,7 +31,7 @@ const BLEND_S = 1.2; // position blend after a new snapshot
 const TURN_S = 0.8; // heading blend
 const FADE_S = 0.6; // appear / disappear
 const TRAIL_S = 28; // trail length in seconds of travel
-const BUS_LINES_ZOOM = 13.5;
+const BUS_LINES_ZOOM = 15;
 
 /** Real-world sizes (m) and the minimum on-screen size (px) so vehicles stay readable when zoomed out. */
 const SPEC: Record<Mode, { len: number; wid: number; hgt: number; minLen: number; minWid: number; z: number }> = {
@@ -49,10 +49,10 @@ const MODE_SWATCH: Record<Mode, string> = {
 };
 const MODE_ORDER: Mode[] = ['sbahn', 'ubahn', 'tram', 'bus', 'rail', 'ferry'];
 
-const DELAY_OK: RGB = [64, 214, 120];
+const DELAY_OK: RGB = [190, 255, 215]; // pale mint rim: on time, and a crisp outline on any base map
 const DELAY_WARN: RGB = [255, 179, 0];
 const DELAY_BAD: RGB = [255, 59, 48];
-const NO_RT: RGB = [190, 200, 215];
+const NO_RT: RGB = [225, 230, 240];
 
 /** Line widths in metres (core), clamped in pixels. */
 const CORE_W: Record<Mode, number> = { sbahn: 7, rail: 6, ubahn: 6, tram: 4, bus: 3, ferry: 4 };
@@ -60,6 +60,11 @@ const CORE_MIN: Record<Mode, number> = { sbahn: 2.4, rail: 1.7, ubahn: 2.2, tram
 
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const mix = (a: RGB, b: RGB, f: number): RGB => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f].map(Math.round) as RGB;
+/** Lift very dark line colours (U8 navy, S2 dark green) so they read on a night map; mid/light colours are kept. */
+function vivid(c: RGB, floor = 0.26): RGB {
+  const l = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+  return l >= floor ? c : mix(c, [255, 255, 255], (floor - l) / (1 - l));
+}
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (x: number) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const angDiff = (a: number, b: number) => ((b - a + 540) % 360) - 180;
@@ -94,10 +99,10 @@ function prism(rings: { z: number; sx: number; sy: number; shade: number }[], to
 
 // Shading is baked into vertex colours (unlit): it reads well on light and dark bases and needs no scene lights.
 const BODY_MESH = prism([
-  { z: 0, sx: 1, sy: 1, shade: 0.55 }, // skirt
-  { z: 0.16, sx: 1, sy: 1, shade: 0.86 }, // body
-  { z: 0.44, sx: 1, sy: 1, shade: 0.3 }, // window band
-  { z: 0.78, sx: 1, sy: 1, shade: 0.8 }, // roof bevel
+  { z: 0, sx: 1, sy: 1, shade: 0.6 }, // skirt
+  { z: 0.16, sx: 1, sy: 1, shade: 0.92 }, // body
+  { z: 0.44, sx: 1, sy: 1, shade: 0.42 }, // window band
+  { z: 0.78, sx: 1, sy: 1, shade: 0.88 }, // roof bevel
   { z: 1, sx: 0.985, sy: 0.72, shade: 0 },
 ], 1);
 const PLATE_MESH = prism([{ z: 0, sx: 1, sy: 1, shade: 1 }, { z: 1, sx: 1, sy: 1, shade: 0 }], 1, 0.03, 0.5);
@@ -144,7 +149,7 @@ function delayRGB(d: number | null): RGB {
   return DELAY_OK;
 }
 
-export function createTransitLayer(opts: { network?: boolean } = {}): LayerController {
+export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } = {}): LayerController {
   let map: maplibregl.Map | null = null;
   let version: string | null = null;
   let routes: Route[] = [];
@@ -153,6 +158,9 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
   let busLinesState: 'none' | 'loading' | 'done' = 'none';
   let linePaths: { path: number[]; mode: Mode; line: string; rgb: RGB }[] = [];
   let busPaths: typeof linePaths = [];
+  let railPaths: typeof linePaths = [];
+  let surfacePaths: typeof linePaths = [];
+  let ubahnPaths: typeof linePaths = [];
 
   const vehicles = new Map<string, Veh>();
   let list: Veh[] = [];
@@ -191,9 +199,12 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
       getJSON<RoutesResponse>('/api/transit/routes'),
       getJSON<LinesResponse>('/api/transit/lines'),
     ]);
-    routes = r.routes.map((x) => ({ ...x, rgb: hex(x.color) }));
+    routes = r.routes.map((x) => ({ ...x, rgb: vivid(hex(x.color)) }));
     lines = l.lines;
-    linePaths = lines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: hex(ln.color) })));
+    linePaths = lines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: vivid(hex(ln.color)) })));
+    railPaths = linePaths.filter((d) => d.mode === 'sbahn' || d.mode === 'rail');
+    surfacePaths = linePaths.filter((d) => d.mode !== 'ubahn');
+    ubahnPaths = linePaths.filter((d) => d.mode === 'ubahn');
     version = v;
     colorsDirty = true;
     busLinesState = 'none';
@@ -205,7 +216,7 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
     try {
       const l = await getJSON<LinesResponse>('/api/transit/lines?modes=bus');
       busLines = l.lines;
-      busPaths = busLines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: hex(ln.color) })));
+      busPaths = busLines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: vivid(hex(ln.color)) })));
       busLinesState = 'done';
     } catch {
       busLinesState = 'none';
@@ -330,12 +341,14 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
       const base = routes[v.r]?.rgb ?? [180, 180, 180];
       const under = v.mode === 'ubahn';
       // U-Bahn trains run underground: lighter, translucent bodies that glow in their line colour
-      const body = under ? mix(base, [255, 255, 255], 0.25) : base;
-      bodyCol.set([body[0], body[1], body[2], under ? 175 : 255], i * 4);
-      ghostCol.set([body[0], body[1], body[2], under ? 60 : 80], i * 4);
+      const body = under ? mix(base, [255, 255, 255], 0.2) : base;
+      bodyCol.set([body[0], body[1], body[2], under ? 200 : 255], i * 4);
+      ghostCol.set([body[0], body[1], body[2], 70], i * 4);
       const sel = v.key === selectedKey;
-      const halo = sel ? [255, 255, 255] as RGB : under && v.delay !== null && v.delay < 120 ? mix(base, [255, 255, 255], 0.35) : delayRGB(v.delay);
-      const a = sel ? 235 : v.delay === null ? 70 : v.delay >= 120 ? 220 : under ? 150 : 120;
+      // U-Bahn: the plate glows in the line colour through the translucent body unless the train is late
+      const late = v.delay !== null && v.delay >= 120;
+      const halo = sel ? [255, 255, 255] as RGB : under && !late ? mix(base, [255, 255, 255], 0.5) : delayRGB(v.delay);
+      const a = sel ? 240 : late ? 240 : under ? 170 : v.delay === null ? 110 : 150;
       plateCol.set([halo[0], halo[1], halo[2], a], i * 4);
     }
     colorsDirty = false;
@@ -374,7 +387,7 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
       bodyMat[o + 3] = -W * sn; bodyMat[o + 4] = W * c; bodyMat[o + 5] = 0;
       bodyMat[o + 6] = 0; bodyMat[o + 7] = 0; bodyMat[o + 8] = H;
       bodyMat[o + 9] = 0; bodyMat[o + 10] = 0; bodyMat[o + 11] = 0;
-      const pad = ((sel ? 4 + 4 * pulse : 2.2) * mpp + 0.8) * appear;
+      const pad = ((sel ? 5 + 4 * pulse : v.delay !== null && v.delay >= 120 ? 3.4 : 2.4) * mpp + 0.6) * appear;
       const PL = L + 2 * pad, PW = W + 2 * pad;
       plateMat[o] = PL * c; plateMat[o + 1] = PL * sn; plateMat[o + 2] = 0;
       plateMat[o + 3] = -PW * sn; plateMat[o + 4] = PW * c; plateMat[o + 5] = 0;
@@ -389,6 +402,11 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
   // ---------- layers ----------
 
   const dash = new PathStyleExtension({ dash: true });
+  // stable prop values: deck.gl compares props every frame, fresh arrays/objects would force attribute rebuilds
+  const NO_DEPTH_WRITE = { depthWriteEnabled: false } as const;
+  const XRAY = { depthCompare: 'always', depthWriteEnabled: false, cullMode: 'back' } as const;
+  const SLEEPER_DASH: [number, number] = [0.22, 0.5];
+  const TUBE_DASH: [number, number] = [3, 2];
   type LP = (typeof linePaths)[0];
   /** PathLayer with the interleaved-mode `beforeId` and PathStyleExtension props typed in. */
   const pathLayer = (props: Partial<PathLayerProps<LP>> & { id: string; beforeId?: string; getDashArray?: [number, number]; dashJustified?: boolean }) =>
@@ -408,11 +426,11 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
         getWidth: (d) => (d.line === sel ? 6 : 3), widthUnits: 'meters', widthMinPixels: 1, widthMaxPixels: 4,
         capRounded: true, jointRounded: true,
         updateTriggers: { getColor: [sel, Math.round(fade * 10)], getWidth: sel },
-        parameters: { depthWriteEnabled: false },
+        parameters: NO_DEPTH_WRITE,
       }));
     }
     if (!linePaths.length) return out;
-    const glowA = zoom < 12 ? 70 : 46;
+    const glowA = zoom < 12 ? 60 : 34;
     out.push(pathLayer({
       id: 'transit-lines-glow', data: linePaths, beforeId,
       getPath: (d) => d.path as any, positionFormat: 'XY',
@@ -420,48 +438,48 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
       getWidth: (d) => CORE_W[d.mode] * (d.line === sel ? 7 : 4.5), widthUnits: 'meters', widthMinPixels: 5, widthMaxPixels: 26,
       capRounded: true, jointRounded: true,
       updateTriggers: { getColor: [sel, glowA], getWidth: sel },
-      parameters: { depthWriteEnabled: false },
+      parameters: NO_DEPTH_WRITE,
     }));
     // rail feel: a dark "ladder" of sleepers under S-Bahn and regional lines when zoomed in
     if (zoom >= 14) {
       out.push(pathLayer({
-        id: 'transit-lines-sleepers', data: linePaths.filter((d) => d.mode === 'sbahn' || d.mode === 'rail'), beforeId,
+        id: 'transit-lines-sleepers', data: railPaths, beforeId,
         getPath: (d) => d.path as any, positionFormat: 'XY',
         getColor: (d) => [...mix(d.rgb, [20, 22, 30], 0.45), lineAlpha(d.line, 200)] as RGBA,
         getWidth: (d) => CORE_W[d.mode] * 2.1, widthUnits: 'meters', widthMinPixels: 4, widthMaxPixels: 15,
-        getDashArray: [0.22, 0.5], dashJustified: false, extensions: [dash],
+        getDashArray: SLEEPER_DASH, dashJustified: false, extensions: [dash],
         opacity: clamp01(zoom - 14),
         updateTriggers: { getColor: sel },
-        parameters: { depthWriteEnabled: false },
+        parameters: NO_DEPTH_WRITE,
       }));
     }
     out.push(pathLayer({
-      id: 'transit-lines-core', data: linePaths.filter((d) => d.mode !== 'ubahn'), beforeId,
+      id: 'transit-lines-core', data: surfacePaths, beforeId,
       getPath: (d) => d.path as any, positionFormat: 'XY',
-      getColor: (d) => [...mix(d.rgb, [255, 255, 255], d.line === sel ? 0.25 : 0.08), lineAlpha(d.line, 235)] as RGBA,
+      getColor: (d) => [...mix(d.rgb, [255, 255, 255], d.line === sel ? 0.25 : 0), lineAlpha(d.line, 175)] as RGBA,
       getWidth: (d) => CORE_W[d.mode] * (d.line === sel ? 1.6 : 1), widthUnits: 'meters',
       widthMinPixels: 1.5, widthMaxPixels: 8, capRounded: true, jointRounded: true,
       updateTriggers: { getColor: sel, getWidth: sel },
-      parameters: { depthWriteEnabled: false },
+      parameters: NO_DEPTH_WRITE,
     }));
     // U-Bahn: a soft tube with a dashed bright core, reading as "underground"
     out.push(pathLayer({
-      id: 'transit-lines-ubahn-tube', data: linePaths.filter((d) => d.mode === 'ubahn'), beforeId,
+      id: 'transit-lines-ubahn-tube', data: ubahnPaths, beforeId,
       getPath: (d) => d.path as any, positionFormat: 'XY',
       getColor: (d) => [...d.rgb, lineAlpha(d.line, 105)] as RGBA,
       getWidth: (d) => CORE_W.ubahn * (d.line === sel ? 2.6 : 1.9), widthUnits: 'meters', widthMinPixels: 3, widthMaxPixels: 13,
       capRounded: true, jointRounded: true,
       updateTriggers: { getColor: sel, getWidth: sel },
-      parameters: { depthWriteEnabled: false },
+      parameters: NO_DEPTH_WRITE,
     }));
     out.push(pathLayer({
-      id: 'transit-lines-ubahn-core', data: linePaths.filter((d) => d.mode === 'ubahn'), beforeId,
+      id: 'transit-lines-ubahn-core', data: ubahnPaths, beforeId,
       getPath: (d) => d.path as any, positionFormat: 'XY',
       getColor: (d) => [...mix(d.rgb, [255, 255, 255], 0.45), lineAlpha(d.line, 240)] as RGBA,
       getWidth: (d) => CORE_W.ubahn * (d.line === sel ? 0.9 : 0.6), widthUnits: 'meters', widthMinPixels: 1.2, widthMaxPixels: 4.5,
-      getDashArray: [3, 2], dashJustified: true, extensions: [dash],
+      getDashArray: TUBE_DASH, dashJustified: true, extensions: [dash],
       updateTriggers: { getColor: sel, getWidth: sel },
-      parameters: { depthWriteEnabled: false },
+      parameters: NO_DEPTH_WRITE,
     }));
     return out;
   }
@@ -473,11 +491,11 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
     out.push(new TripsLayer<Trail>({
       id: 'transit-trails', data: trails,
       getPath: (d) => d.path as any, getTimestamps: (d) => d.ts, positionFormat: 'XY',
-      getColor: (d) => d.color, getWidth: (d) => d.w * 1.1, widthUnits: 'meters', widthMinPixels: 2.2, widthMaxPixels: 9,
+      getColor: (d) => d.color, getWidth: (d) => d.w, widthUnits: 'meters', widthMinPixels: 3, widthMaxPixels: 10,
       capRounded: true, jointRounded: true,
       fadeTrail: true, trailLength: TRAIL_S, currentTime: now - baseT,
       opacity: zoom < 11 ? 0.5 : 0.85,
-      parameters: { depthWriteEnabled: false },
+      parameters: NO_DEPTH_WRITE,
     }));
     // halo plate on the ground: delay colour (green / amber / red), white pulse when selected
     out.push(new SimpleMeshLayer({
@@ -488,10 +506,10 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
         getColor: { value: plateCol, size: 4, normalized: true },
       } } as any,
       material: false, pickable: true,
-      parameters: { depthWriteEnabled: false },
+      parameters: NO_DEPTH_WRITE,
     }));
     // x-ray ghost: a faint copy drawn through buildings so vehicles never vanish completely at high pitch
-    out.push(new SimpleMeshLayer({
+    if (opts.ghost !== false) out.push(new SimpleMeshLayer({
       id: 'transit-ghost', mesh: BODY_MESH as any,
       data: { length: n, attributes: {
         getPosition: { value: pos, size: 3 },
@@ -499,7 +517,7 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
         getColor: { value: ghostCol, size: 4, normalized: true },
       } } as any,
       material: false,
-      parameters: { depthCompare: 'always', depthWriteEnabled: false, cullMode: 'back' },
+      parameters: XRAY,
     }));
     out.push(new SimpleMeshLayer({
       id: 'transit-vehicles', mesh: BODY_MESH as any,
@@ -510,7 +528,6 @@ export function createTransitLayer(opts: { network?: boolean } = {}): LayerContr
       } } as any,
       material: false,
       pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90],
-      parameters: (window as any).__dbgAlways ? { depthCompare: 'always', cullMode: 'back' } : {},
     }));
     return out;
   }

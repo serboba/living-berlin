@@ -62,7 +62,9 @@ export class PrecipOverlay {
     this.flakes.width = this.flakes.height = 32;
     const fc = this.flakes.getContext('2d')!;
     const g = fc.createRadialGradient(16, 16, 0, 16, 16, 16);
-    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    // White core with a faint cool rim, so flakes still read against a bright, snowy city.
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(250,252,255,0.9)');
+    g.addColorStop(0.62, 'rgba(150,162,182,0.45)'); g.addColorStop(1, 'rgba(150,162,182,0)');
     fc.fillStyle = g; fc.fillRect(0, 0, 32, 32);
   }
 
@@ -81,7 +83,7 @@ export class PrecipOverlay {
 
   private spawn(i: number, cam: Cam, k: number, windX: number, windY: number, fresh: boolean) {
     const far = k === SNOW ? 16 : 24, near = k === SNOW ? 0.8 : 1.2;
-    const d = near + (far - near) * Math.pow(Math.random(), 0.65);
+    const d = near + (far - near) * Math.pow(Math.random(), 0.85);
     const sx = (Math.random() * 1.2 - 0.1) * cam.w, sy = (Math.random() * 1.25 - 0.15) * cam.h;
     const q = unproject(cam, sx, sy, d);
     this.p[i * 3] = q[0]; this.p[i * 3 + 1] = q[1]; this.p[i * 3 + 2] = q[2];
@@ -125,7 +127,7 @@ export class PrecipOverlay {
     const rate = Math.max(0, i.rate);
     let target = 0;
     if (i.kind === 'rain') target = 260 + 850 * Math.sqrt(Math.min(rate, 12));
-    else if (i.kind === 'snow') target = 420 + 1100 * Math.sqrt(Math.min(rate, 5));
+    else if (i.kind === 'snow') target = 600 + 1500 * Math.sqrt(Math.min(rate, 4));
     else if (i.kind === 'sleet') target = 360 + 800 * Math.sqrt(Math.min(rate, 8));
     if (this.reducedMotion) target *= 0.4;
     target = Math.min(MAX, Math.round(target));
@@ -162,9 +164,9 @@ export class PrecipOverlay {
       if (this.age[k] < 0) continue;
       const fade = Math.min(1, this.age[k] / 0.25);
       if (kind === SNOW) {
-        const r = Math.max(0.7, Math.min(7, (cam.f * 0.012) / a[2]));
-        ctx.globalAlpha = fade * Math.min(0.95, 0.35 + 3 / a[2]) * (0.6 + 0.4 * i.day);
-        if (r < 1.3) { ctx.fillStyle = `rgb(${light[0] + 30},${light[1] + 25},${light[2] + 15})`; ctx.fillRect(a[0] - r * 0.5, a[1] - r * 0.5, r, r); }
+        const r = Math.max(0.9, Math.min(9, (cam.f * 0.02) / a[2]));
+        ctx.globalAlpha = fade * Math.min(1, 0.5 + 4 / a[2]) * (0.7 + 0.3 * i.day);
+        if (r < 1.4) { ctx.fillStyle = `rgb(${light[0] + 30},${light[1] + 25},${light[2] + 15})`; ctx.fillRect(a[0] - r * 0.5, a[1] - r * 0.5, r, r); }
         else ctx.drawImage(this.flakes, a[0] - r, a[1] - r, r * 2, r * 2);
       } else {
         const sh = kind === PELLET ? shutterPellet : shutterRain;
@@ -180,7 +182,7 @@ export class PrecipOverlay {
     }
     ctx.globalAlpha = 1;
     ctx.lineCap = 'round';
-    const alphas = [0.34, 0.24, 0.15];
+    const alphas = [0.5, 0.36, 0.24];
     paths.forEach((p, bi) => {
       ctx.strokeStyle = `rgba(${light[0]},${light[1]},${light[2]},${alphas[bi] * intensity})`;
       ctx.lineWidth = buckets[bi][2];
