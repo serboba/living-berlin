@@ -215,18 +215,23 @@ export function createBikesLayer(): LayerController {
       if (info.layer?.id !== 'bike-stations' || !info.object) return null;
       const s = info.object as Station;
       const key = stationKey(s);
-      const [lon, lat, bikes, docks, capacity, name] = s;
+      const [lon, lat, , , , name] = s;
+      // live values: the card stays open across polls (every 60 s)
+      const cur = () => byKey.get(key) ?? s;
       return {
         kind: 'bikeStation',
         key,
         title: name || 'nextbike station',
-        subtitle: `nextbike · ${bikes === 0 ? 'empty' : `${bikes} bike${bikes === 1 ? '' : 's'} available`}`,
-        color: hex(stationColor(s)),
-        fields: [
-          ['Bikes available', String(bikes)],
-          ['Free docks', String(docks)],
-          ['Capacity', capacity ? String(capacity) : '–'],
-        ],
+        get subtitle() { const b = cur()[2]; return `nextbike · ${b === 0 ? 'empty' : `${b} bike${b === 1 ? '' : 's'} available`}`; },
+        get color() { return hex(stationColor(cur())); },
+        get fields(): [string, string][] {
+          const [, , bikes, docks, capacity] = cur();
+          return [
+            ['Bikes available', String(bikes)],
+            ['Free docks', String(docks)],
+            ['Capacity', capacity ? String(capacity) : '–'],
+          ];
+        },
         position: () => {
           const cur = byKey.get(key);
           return cur ? [cur[0], cur[1]] : data ? null : [lon, lat];

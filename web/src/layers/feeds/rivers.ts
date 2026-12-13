@@ -51,6 +51,9 @@ const zOf = (g: Gauge, cm: number | null) => (cm === null ? null : STEM + (cm - 
 
 const signed = (v: number, unit: string, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)} ${unit}`;
 
+interface Mark { g: Gauge; z: number; k: 'MNW' | 'MW' | 'MHW' }
+const NONE: Lock[] = [];
+
 interface Lock { key: string; upper: Gauge; lower: Gauge; head: number | null; path: [number, number, number][]; label: [number, number, number] }
 
 function locksOf(gs: Gauge[]): Lock[] {
@@ -76,6 +79,8 @@ export default function createRiversLayer(): LayerController {
   let map: maplibregl.Map | null = null;
   let data: RiversData | null = null;
   let locks: Lock[] = [];
+  let lockLabels: Lock[] = [];
+  let marks: Mark[] = [];
   let selected: string | null = null;
   let meta: LayerMeta = { updated: null, stale: true, summary: 'Loading water levels…' };
   let gen = 0;
@@ -84,6 +89,12 @@ export default function createRiversLayer(): LayerController {
     if (e.data?.gauges?.length) {
       data = e.data;
       locks = locksOf(data.gauges);
+      // built once per update (new arrays every frame would make deck.gl rebuild the attributes every frame)
+      lockLabels = locks.filter((l) => l.head !== null);
+      marks = data.gauges.flatMap((g) => (['mnw', 'mw', 'mhw'] as const).flatMap((k) => {
+        const z = zOf(g, g[k]);
+        return z === null ? [] : [{ g, z, k: k.toUpperCase() as Mark['k'] }];
+      }));
       gen++;
     }
     const gs = data?.gauges ?? [];
@@ -177,12 +188,9 @@ export default function createRiversLayer(): LayerController {
           updateTriggers: { getElevation: gen, getFillColor: `${gen}|${sel}` },
         }),
         // mean low / mean / mean high rings on the glass
-        new ScatterplotLayer<{ g: Gauge; z: number; k: 'MNW' | 'MW' | 'MHW' }>({
+        new ScatterplotLayer<Mark>({
           id: `${ID}-marks`,
-          data: gs.flatMap((g) => (['mnw', 'mw', 'mhw'] as const).flatMap((k) => {
-            const z = zOf(g, g[k]);
-            return z === null ? [] : [{ g, z, k: k.toUpperCase() as 'MNW' | 'MW' | 'MHW' }];
-          })),
+          data: marks,
           getPosition: (d) => [d.g.lon, d.g.lat, d.z],
           getRadius: (d) => (d.k === 'MW' ? 19 : 16),
           radiusUnits: 'meters',
@@ -233,7 +241,7 @@ export default function createRiversLayer(): LayerController {
             parameters: { depthWriteEnabled: false } as any, updateTriggers: { getColor: dark },
           }),
           new TextLayer<Lock>({
-            id: `${ID}-lock-label`, data: zoomNow() >= 12.8 ? locks.filter((l) => l.head !== null) : [],
+            id: `${ID}-lock-label`, data: zoomNow() >= 12.8 ? lockLabels : NONE,
             getPosition: (l) => l.label,
             getText: (l) => `${l.key} lock  ${l.head!.toFixed(2)} m`,
             getSize: 11, sizeUnits: 'pixels', fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 600, characterSet: CHARSET,

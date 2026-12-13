@@ -45,6 +45,7 @@ export default function createMarketsLayer(): LayerController {
   let openXmas: Item[] = [];
   let xmasItems: Item[] = [];
   let labelItems: Item[] = [];
+  let beamCache: { src: Item[]; data: Item[] } = { src: [], data: [] };
   let byKey = new Map<string, Item>();
   let evalMinute = -1;
   let version = 0;
@@ -154,7 +155,9 @@ export default function createMarketsLayer(): LayerController {
       const copper = dark ? COPPER : COPPER_DAY;
       const colorOf = (it: Item): RGB => (it.m.kind === 'xmas' ? gold : copper);
       const shown = z < 11.3 ? xmasItems : items; // weekly markets appear from district scale
-      const beams = shown.filter((x) => x.h > 0);
+      // same array while nothing changed (a new array each frame makes deck.gl rebuild the beam attributes)
+      if (beamCache.src !== shown) beamCache = { src: shown, data: shown.filter((x) => x.h > 0) };
+      const beams = beamCache.data;
       const t = nowMs / 1000;
       const breathe = 0.5 + 0.5 * Math.sin(t * 1.6);
       const layers: Layer[] = [];

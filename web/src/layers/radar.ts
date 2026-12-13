@@ -5,7 +5,7 @@
 import { BitmapLayer } from '@deck.gl/layers';
 import type { Layer } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
-import { getJSON, type LayerController, type LayerMeta, type RadarTimeline } from '../core/types.ts';
+import { getJSON, type LayerController, type LayerMeta, type RadarTimeline, type WeatherNow } from '../core/types.ts';
 import { overlayBeforeId } from '../map/style.ts';
 
 interface RadarData {
@@ -148,12 +148,21 @@ const BOROUGHS: [string, number, number][] = [
   ['Marzahn-Hellersdorf', 13.58, 52.53], ['Lichtenberg', 13.5, 52.53], ['Reinickendorf', 13.3, 52.6],
 ];
 
-function intensityWord(mmh: number): string {
-  if (mmh < 0.5) return 'Drizzle';
-  if (mmh < 2.5) return 'Light rain';
-  if (mmh < 7.6) return 'Moderate rain';
-  if (mmh < 30) return 'Heavy rain';
-  return 'Very heavy rain';
+/** Precipitation type from the current DWD observation (the radar itself does not tell rain from snow). */
+type Precip = 'rain' | 'snow' | 'sleet';
+
+function intensityWord(mmh: number, kind: Precip = 'rain'): string {
+  if (mmh < 0.5) return kind === 'rain' ? 'Drizzle' : `Light ${kind}`;
+  if (mmh < 2.5) return `Light ${kind}`;
+  if (mmh < 7.6) return `Moderate ${kind}`;
+  if (mmh < 30) return `Heavy ${kind}`;
+  return `Very heavy ${kind}`;
+}
+function precipOf(w: WeatherNow | null | undefined): Precip {
+  if (w?.condition === 'snow' || w?.condition === 'sleet') return w.condition;
+  if (w?.condition === 'rain' || w?.condition === 'thunderstorm' || w?.condition === 'hail') return 'rain';
+  // dry at the station (radar echoes elsewhere): near freezing, precipitation falls as snow
+  return w?.temperature != null && w.temperature <= 1 ? 'snow' : 'rain';
 }
 
 /** Lon/lat of grid cell (x, y) by bilinear interpolation of the four corners (fine at 120 km extent). */
@@ -168,7 +177,7 @@ function cellLonLat(c: [number, number][], w: number, h: number, x: number, y: n
 
 interface Summary { text: string; max: number; mean: number; wetShare: number }
 
-function summarize(d: RadarData, frame: Uint8Array): Summary {
+function summarize(d: RadarData, frame: Uint8Array, kind: Precip): Summary {
   const { width: w, height: h, corners } = d;
   let n = 0, wet = 0, sum = 0, max = 0;
   const byBorough = new Map<string, number>();
@@ -194,10 +203,10 @@ function summarize(d: RadarData, frame: Uint8Array): Summary {
   const mean = wet ? sum / wet : 0;
   let text: string;
   if (wet === 0) text = 'Dry across Berlin';
-  else if (wetShare > 0.6) text = `${intensityWord(mean)} across Berlin`;
+  else if (wetShare > 0.6) text = `${intensityWord(mean, kind)} across Berlin`;
   else {
     const top = [...byBorough.entries()].sort((a, b) => b[1] - a[1])[0][0];
-    text = `${intensityWord(max)} over ${top}`;
+    text = `${intensityWord(max, kind)} over ${top}`;
   }
   return { text, max, mean, wetShare };
 }
@@ -251,7 +260,11 @@ export function createRadarLayer(): LayerController & RadarTimeline {
 
   async function poll() {
     try {
-      const r = await getJSON<ApiRadar>('/api/radar');
+      const [r, w] = await Promise.all([
+        getJSON<ApiRadar>('/api/radar'),
+        getJSON<{ data: WeatherNow | null }>('/api/weather').catch(() => null),
+      ]);
+      const kind = precipOf(w?.data);
       if (r.data && r.data.frames.length) {
         const d = r.data;
         const keepT = data && !isPlaying ? data.frames[cur]?.t : null;
@@ -264,7 +277,7 @@ export function createRadarLayer(): LayerController & RadarTimeline {
         cur = keep >= 0 ? keep : lastObserved;
         prev = -1;
         changedAt = lastStep = performance.now();
-        summary = summarize(d, raw[lastObserved]);
+        summary = summarize(d, raw[lastObserved], kind);
         renderAll(gen);
         emit();
       }

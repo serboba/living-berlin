@@ -46,10 +46,16 @@ export interface OpenState {
   approx: boolean;
 }
 
+/**
+ * A single "uncertain" interval spanning the whole window is what opening_hours yields for comment-only values
+ * ("at events", "Nur nach Terminvereinbarung", "closed temporarily"): that is not "open", the hours are just unknown.
+ */
+const onlyComment = (iv: number[], h: Hours) => iv.length === 3 && iv[2] === 1 && iv[0] <= 0 && iv[1] >= (h.until - h.base) / 60_000;
+
 /** Open state at `now` from flat intervals. Touching intervals (e.g. across midnight) are chained. */
 export function stateAt(iv: number[] | null | undefined, h: Hours, now: number, hasHours = true): OpenState {
   if (!hasHours) return { status: 'none', next: null, approx: false };
-  if (!iv) return { status: 'unknown', next: null, approx: false };
+  if (!iv || onlyComment(iv, h)) return { status: 'unknown', next: null, approx: false };
   const t = (now - h.base) / 60_000;
   const winEnd = (h.until - h.base) / 60_000;
   if (t < 0 || t >= winEnd) return { status: 'unknown', next: null, approx: false };
@@ -85,7 +91,7 @@ export function fmtDuration(ms: number): string {
 export function fmtWhen(epoch: number, now: number): string {
   const d0 = berlinDay(now), d1 = berlinDay(epoch);
   if (d0 === d1) return fmtHM(epoch);
-  if (berlinDay(now + 86_400_000) === d1) return `tomorrow ${fmtHM(epoch)}`;
+  if (berlinDay(now + 86_400_000) === d1) return fmtHM(epoch) === '00:00' ? 'midnight' : `tomorrow ${fmtHM(epoch)}`;
   return `${dayFmt.format(epoch)} ${fmtHM(epoch)}`;
 }
 
@@ -105,7 +111,7 @@ const dt = (next: number, now: number) => (next - now <= 60 * 60_000 ? `in ${fmt
 
 /** Today's opening ranges as text ("12:00–16:30, 18:00–22:00", "closed", "open 24 h"). */
 export function todayText(iv: number[] | null | undefined, h: Hours, now: number): string | null {
-  if (!iv) return null;
+  if (!iv || onlyComment(iv, h)) return null;
   // Berlin midnight of today: base + whole days (DST shifts of ±1 h are absorbed by rounding to the nearest day)
   const k = Math.floor((now - h.base) / 86_400_000 + 1 / 48);
   const s = k * 1440, e = s + 1440;

@@ -38,6 +38,7 @@ export default function createLandmarksLayer(): LayerController {
   let version = 0;
   let selected: string | null = null;
   let labelItems: Item[] = [];
+  let shownCache: { n: number; src: Item[]; data: Item[] } = { n: -1, src: [], data: [] };
   let meta: LayerMeta = { updated: null, stale: true, summary: 'Loading landmarks…' };
 
   function onData(r: Api<LandmarksData>) {
@@ -97,7 +98,9 @@ export default function createLandmarksLayer(): LayerController {
       const col = (it: Item): RGB => (dark ? KINDS[it.l.kind].night : KINDS[it.l.kind].day);
       // how many are shown / labelled grows with zoom (most prominent first)
       const shown = z < 11 ? 40 : z < 12 ? 80 : items.length;
-      const data = shown >= items.length ? items : items.slice(0, shown);
+      // keep the same array while the count is unchanged (a new array each frame makes deck.gl rebuild attributes)
+      if (shownCache.n !== shown || shownCache.src !== items) shownCache = { n: shown, src: items, data: shown >= items.length ? items : items.slice(0, shown) };
+      const data = shownCache.data;
       const shimmer = 0.9 + 0.1 * Math.sin(nowMs / 1400);
       const layers: Layer[] = [
         new ArcLayer<Item>({

@@ -36,6 +36,16 @@ describe('OSM opening hours', () => {
     expect(todayText(a, h, now)).toBe('closed today');
   });
 
+  it('treats comment-only hours ("at events") as unknown, not open', () => {
+    const now = Date.parse('2026-12-13T18:30:00Z');
+    const w = hoursWindow(now);
+    const [c, t] = osmIntervals(['"Nur nach Terminvereinbarung"', 'Tu-Su 18:00+'], w);
+    const h = { ...w, iv: [c, t] };
+    expect(stateAt(c, h, now).status).toBe('unknown');
+    expect(todayText(c, h, now)).toBeNull();
+    expect(stateAt(t, h, now)).toMatchObject({ status: 'open', approx: true });
+  });
+
   it('classifies food places', () => {
     expect(foodCategory({ amenity: 'fast_food', cuisine: 'kebab;pizza' })).toBe('doner');
     expect(foodCategory({ amenity: 'pub' })).toBe('bar');
