@@ -106,12 +106,21 @@ export function mountHud(opts: MountHudOptions): Hud {
     shortcuts.hide();
     if (!dock.scrim.hidden) dock.setOpen(false);
   };
+  /** Tutorial: show the airborne plane nearest to the view (if the aircraft layer has one). */
+  const flyToPlane = () => {
+    const list = ((globalThis as any).__aircraft?.planes?.() ?? []) as { x: number; y: number; z: number; ground: boolean }[];
+    const c = map.getCenter();
+    const air = list.filter((p) => !p.ground && p.z > 200).sort((a, b) => Math.hypot(a.x - c.lng, a.y - c.lat) - Math.hypot(b.x - c.lng, b.y - c.lat));
+    const p = air[0];
+    if (p) map.flyTo({ center: [p.x, p.y], zoom: Math.max(11.5, 14 - p.z / 2500), pitch: 55, duration: 2400, essential: true });
+  };
   const tutorial = createTutorial([
     { title: 'Welcome to Living Berlin', text: 'A live 3D map of the city. Every moving light is a real train, tram or bus, placed from the timetable and live delays.', before: closePanels },
     { title: 'Tap anything that moves', text: 'Tap a vehicle to see its line, where it is heading and how late it is. Press Follow to ride along.', target: () => 'map', before: () => { closePanels(); hud.showSelection(null); } },
+    { title: 'Planes overhead', text: 'Aircraft fly at their real altitude, live from the ADS-B receiver network. Tap one for its flight, height and speed.', target: () => 'map', before: () => { closePanels(); hud.showSelection(null); flyToPlane(); } },
     { title: 'One tap, one kind of transport', text: 'Tap Bus to see only buses, or pick Tram, U-Bahn, S-Bahn or Bikes. Tap it again, or the ✕ at the top, to see everything.', target: () => railEl.querySelector('.lb-rail-group'), before: closePanels },
     { title: 'All the layers', text: 'Planes, rivers, air quality, the rain radar, markets and more. Switch them on and off here.', target: () => rail!.layersBtn, before: closePanels },
-    { title: 'Berlin right now', text: 'Local time and the current weather. When it rains, the live radar plays over the map.', target: () => brand.el, before: closePanels },
+    { title: 'Berlin right now', text: 'Local time and the current weather. The city is lit by the real sun, and rain, snow and fog show up when they happen; the live radar plays over the map.', target: () => brand.el, before: closePanels },
     { title: 'Views and help', text: 'Fly to landmarks, start a slow fly-through, switch between 2D and 3D, or replay this tour.', target: () => rail!.moreBtn, before: closePanels },
   ]);
 
@@ -195,6 +204,20 @@ export function mountHud(opts: MountHudOptions): Hud {
       const prev = card.selection;
       if (!sel || (prev && prev.key !== sel.key)) camera.stopFollow();
       card.show(sel);
+      // Keep the tapped thing in sight: if the card (phone bottom sheet / side panel) now covers it, glide the map so it
+      // sits in the middle of the area that is still visible.
+      if (sel && (!prev || prev.key !== sel.key)) requestAnimationFrame(() => {
+        const pos = card.selection === sel ? sel.position() : null;
+        if (!pos || card.el.hidden) return;
+        const [ox, oy] = camera.focusOffset();
+        if (!ox && !oy) return;
+        const r = card.el.getBoundingClientRect(), c = map.getCanvas().getBoundingClientRect();
+        const p = map.project(pos);
+        const x = p.x + c.left, y = p.y + c.top;
+        const covered = x > r.left - 16 && x < r.right + 16 && y > r.top - 16 && y < r.bottom + 16;
+        const offscreen = x < c.left + 24 || x > c.right - 24 || y < c.top + 24 || y > c.bottom - 24;
+        if (covered || offscreen) map.easeTo({ center: pos, offset: [ox, oy], duration: 650 });
+      });
     },
     onFollowChange(cb) { followCbs.push(cb); },
     setLoading(progress, label) { loader.set(progress, label); },

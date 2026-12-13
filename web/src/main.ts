@@ -105,6 +105,7 @@ map.on('style.load', () => {
   controllers.forEach((c) => c.onStyleLoad?.(map));
 });
 setInterval(relight, 60_000);
+(window as any).__relight = relight; // debug: re-apply the time-of-day light now (e.g. after moving a virtual clock)
 atmosphere.onGradeChange(relight);
 
 // ---------- start ----------

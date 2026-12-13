@@ -19,7 +19,8 @@ export type { WeatherGrade, Precipitation };
 
 /**
  * Dev-page only: force conditions to preview the effects. Production code never constructs one; the dev page
- * builds it from its URL and the HUD summary is prefixed with "Preview" whenever it is set.
+ * builds it from its URL and the HUD summary is prefixed with "Preview" whenever it is set. The debug hook
+ * `window.__atmosphere.preview({...} | null)` sets or clears one at runtime (used to film the weather effects).
  */
 export interface AtmospherePreview {
   label: string;
@@ -132,7 +133,7 @@ class RadarSampler {
 }
 
 export function createAtmosphere(opts: AtmosphereOptions = {}): AtmosphereController {
-  const preview = opts.preview;
+  let preview = opts.preview;
   let map: maplibregl.Map | null = null;
   let clouds: Envelope<CloudsNow> | null = null;
   let weather: Envelope<WeatherNow> | null = null;
@@ -228,6 +229,10 @@ export function createAtmosphere(opts: AtmosphereOptions = {}): AtmosphereContro
     onGradeChange(cb) { gradeCbs.add(cb); return () => gradeCbs.delete(cb); },
     stats: () => ({ sprites: field.count, shadows: field.shadowCount, particles: overlay?.drawn ?? 0 }),
     destroy() { timers.forEach(clearInterval); overlay?.destroy(); overlay = null; map = null; },
+  };
+
+  (globalThis as { __atmosphere?: unknown }).__atmosphere = {
+    preview(p: AtmospherePreview | null) { preview = p ?? undefined; stateAt = 0; },
   };
 
   function refreshState(cam: Cam) {

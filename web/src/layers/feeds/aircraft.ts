@@ -159,6 +159,10 @@ interface Track { path: number[][]; color: RGBA; sel: boolean }
 export default function createAircraftLayer(): LayerController {
   let map: maplibregl.Map | null = null;
   const planes = new Map<string, Plane>();
+  // debug hook (tests, video): window.__aircraft.planes()
+  (globalThis as { __aircraft?: unknown }).__aircraft = {
+    planes: () => [...planes.values()].filter((p) => p.alpha > 0.5).map((p) => ({ hex: p.a.hex, x: p.x, y: p.y, z: p.z, yaw: p.yaw, ground: p.a.ground })),
+  };
   let list: Plane[] = [];
   let clockOffset = 0; // server ms − client ms (from the HTTP Date header)
   let api: Api | null = null;

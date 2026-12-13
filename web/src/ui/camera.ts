@@ -166,6 +166,8 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
     startFollow,
     stopFollow,
     isFollowing: () => !!follow,
+    /** Where a focused object should sit, in px from the canvas centre (see opts.focusOffset). */
+    focusOffset: (): [number, number] => opts.focusOffset?.() ?? [0, 0],
     get current() { return current; },
   };
 }

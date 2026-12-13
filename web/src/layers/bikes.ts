@@ -158,7 +158,7 @@ export function createBikesLayer(): LayerController {
   const ctrl: LayerController = {
     id: 'bikes',
     label: 'Bike share',
-    visible: true,
+    visible: false,
     start(m) {
       map = m;
       ensureHeat(m);
