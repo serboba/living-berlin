@@ -61,7 +61,8 @@ export function createTimeline(radar: RadarTimeline) {
     fill.style.width = `${p}%`;
     const f = frames[i];
     const playing = radar.playing();
-    play.replaceChildren(icon(playing ? 'pause' : 'play'));
+    // Only swap the icon when the state flips: replacing it every frame can swallow taps on iOS.
+    if (play.dataset.state !== String(playing)) { play.dataset.state = String(playing); play.replaceChildren(icon(playing ? 'pause' : 'play')); }
     play.setAttribute('aria-label', playing ? 'Pause radar animation' : 'Play radar animation');
     play.setAttribute('aria-pressed', String(playing));
     if (f) {

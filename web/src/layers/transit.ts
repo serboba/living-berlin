@@ -237,24 +237,33 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     }
   }
 
+  let polling = false;
   async function poll() {
+    if (polling) return; // the first poll also builds the line drawing, which can outlast the interval
+    polling = true;
     try {
       const recv = Date.now() / 1000;
       const d = await transitApi.vehicles();
-      status = d.status;
       rtMeta = { updated: d.realtime?.updated ?? null, stale: !!d.realtime?.stale, error: d.realtime?.error ?? null };
       if (d.version && d.version !== version) await loadStatic(d.version);
       if (d.t0) {
-        // The server caches snapshots for 2 s, so t0 can be a little old; the largest offset seen is the freshest.
-        offsets.push(d.t0 - recv);
+        // t0 is floored to the second, so the largest recent offset is the most accurate one; a clearly smaller one
+        // means the worker corrected its clock (from the server's Date header), so start over.
+        const off = d.t0 - recv;
+        if (offsets.length && off < clockOffset - 2) offsets.length = 0;
+        offsets.push(off);
         if (offsets.length > 6) offsets.shift();
         clockOffset = Math.max(...offsets);
         ingest(d.vehicles as VehicleRow[], d.t0, d.t1);
         stats.counts = d.counts ?? {};
       }
+      // set after the snapshot is in, so the panel never says "no vehicles running" while they are being placed
+      status = d.status;
       if (selectedKey && (!detail || detail.key !== selectedKey || Date.now() - detail.at > 15_000)) void loadDetail(selectedKey);
     } catch (e) {
       rtMeta = { ...rtMeta, stale: true, error: String(e) };
+    } finally {
+      polling = false;
     }
   }
 

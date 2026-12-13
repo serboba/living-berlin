@@ -84,7 +84,7 @@ async function refreshGroup(g: Group, now: number) {
   if (now - (lastAttempt.get(g) ?? 0) < RETRY_MS) return;
   lastAttempt.set(g, now);
   try {
-    const r = await getRaw(`${GP}?GROUP=${g}&FORMAT=tle`, 30_000, 'text/plain');
+    const r = await getRaw(`${GP}?GROUP=${g}&FORMAT=tle`, 15_000, 'text/plain');
     if (r.status === 403 || r.status === 404) {
       blockedUntil = now + BLOCK_MS;
       blockedReason = `CelesTrak answered HTTP ${r.status} for GROUP=${g}; requests stopped for 24 h`;
@@ -151,7 +151,9 @@ const celestrak: Connector<SpaceData> = {
   async fetch() {
     if (!loaded) loadDisk();
     const now = Date.now();
-    for (const g of GROUPS) await refreshGroup(g, now);
+    // groups in parallel: one slow or failing group (CelesTrak 503s happen) must not stall the others; each failure
+    // keeps that group's cached elements and is retried after RETRY_MS
+    await Promise.all(GROUPS.map((g) => refreshGroup(g, now)));
     const haveIss = [...cache.entries()].some(([g, c]) => g !== 'iss' && parseTle(c.text).some((t) => t.norad === ISS));
     if (!haveIss) await refreshIssFallback(now);
     const entries = [...cache.entries()].filter(([g]) => g !== 'iss' || !haveIss);

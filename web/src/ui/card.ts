@@ -3,6 +3,19 @@ import { h, setText } from './dom.ts';
 import { icon } from './icons.ts';
 import type { Selection } from '../core/types.ts';
 
+/** Field values that are web addresses become links (short label: the host), everything else stays text. */
+function setValue(dd: Element, v: string): void {
+  const url = /^https?:\/\/\S+$/i.test(v.trim()) ? v.trim() : null;
+  const a = dd.firstElementChild as HTMLAnchorElement | null;
+  if (!url) { if (a || dd.textContent !== v) dd.textContent = v; return; }
+  if (a?.getAttribute('href') === url) return;
+  let label = url;
+  try { const u = new URL(url); label = u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : ''); } catch { /* keep raw */ }
+  if (label.length > 34) label = label.slice(0, 33) + '…';
+  dd.replaceChildren(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'lb-card-link', title: url, text: label }));
+}
+const fieldNodes = (rows: [string, string][]) => rows.flatMap(([k, v]) => { const dd = h('dd'); setValue(dd, v); return [h('dt', { text: k }), dd]; });
+
 export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) => void }) {
   const kind = h('span', { class: 'lb-card-kind' });
   const title = h('h2', { class: 'lb-card-title', id: 'lb-card-title' });
@@ -47,7 +60,7 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       setText(title, next.title);
       setText(subtitle, next.subtitle ?? '');
       subtitle.hidden = !next.subtitle;
-      fields.replaceChildren(...next.fields.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
+      fields.replaceChildren(...fieldNodes(next.fields));
       gone.hidden = true;
       followBtn.disabled = false;
       el.hidden = false;
@@ -70,9 +83,9 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       subtitle.hidden = !sub;
       const rows = sel.fields;
       if (fields.children.length === rows.length * 2) {
-        rows.forEach(([k, v], i) => { setText(fields.children[i * 2], k); setText(fields.children[i * 2 + 1], v); });
+        rows.forEach(([k, v], i) => { setText(fields.children[i * 2], k); setValue(fields.children[i * 2 + 1], v); });
       } else {
-        fields.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
+        fields.replaceChildren(...fieldNodes(rows));
       }
     },
     markGone() {

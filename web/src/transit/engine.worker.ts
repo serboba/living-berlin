@@ -4,7 +4,7 @@
 // Runs in a Web Worker so parsing the ~34 MB index and computing snapshots never blocks rendering.
 import { TransitEngine, berlinYmd } from '../../../shared/transit-engine.ts';
 import { buildLines } from '../../../shared/transit-lines.ts';
-import { decodeRt, decodeTrip, type RTData, type RTWire } from '../../../shared/rt.ts';
+import { decodeRt, decodeTrip, RT_AHEAD_S, type RTData, type RTWire } from '../../../shared/rt.ts';
 import { lineColor, lineKey, type Mode, type TransitIndex, type TransitLine } from '../../../shared/transit.ts';
 import type { TransitRequest, TransitReply, RealtimeMeta, TransitStatus } from './protocol.ts';
 
@@ -43,9 +43,23 @@ async function loadIndex(url: string, built: number | null) {
   indexError = null;
 }
 
+/** Default index location, used when /api/transit/rt can't be reached (the index is a static asset). */
+const DEFAULT_INDEX_URL = '/data/transit-index.json.gz';
+/** builtAt while the index was loaded without knowing its build time (the realtime API was down). */
+const UNVERSIONED = 'unversioned';
+let builtAt: string | null = null;
+
+function startIndexLoad(url: string, built: number | null, tag: string | null) {
+  builtAt = tag;
+  indexLoading = loadIndex(url, built)
+    .catch((e) => { console.error('[transit] index load failed:', e); indexError = String(e); if (!engine) indexState = 'error'; builtAt = null; })
+    .finally(() => { indexLoading = null; });
+}
+
 async function pollRt() {
   try {
-    const res = await fetch('/api/transit/rt');
+    // no-store: a cached copy would carry an old Date header and fake a clock skew
+    const res = await fetch('/api/transit/rt', { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const date = Date.parse(res.headers.get('date') ?? '');
     if (Number.isFinite(date)) { const off = date - Date.now(); clockOffsetMs = Math.abs(off) > 2000 ? off : 0; }
@@ -55,17 +69,15 @@ async function pollRt() {
     const t = d.transit;
     if (t.status !== 'ready') { if (!engine) { indexState = t.status; indexError = t.error; } return; }
     const wanted = t.built ? new Date(t.built).toISOString() : null;
-    if ((!engine || (wanted && builtAt !== wanted)) && !indexLoading) {
-      builtAt = wanted;
-      indexLoading = loadIndex(t.indexUrl, t.built)
-        .catch((e) => { console.error('[transit] index load failed:', e); indexError = String(e); if (!engine) indexState = 'error'; builtAt = null; })
-        .finally(() => { indexLoading = null; });
-    }
+    // an index loaded while the API was down is kept; only a later rebuild replaces it
+    if (engine && builtAt === UNVERSIONED) builtAt = wanted;
+    if ((!engine || (wanted && builtAt !== wanted)) && !indexLoading) startIndexLoad(t.indexUrl, t.built, wanted);
   } catch (e) {
     realtime = { ...realtime, stale: true, error: String(e) };
+    // Vehicles can still run on the timetable alone: don't let a realtime outage block the index download.
+    if (!engine && !indexLoading) startIndexLoad(DEFAULT_INDEX_URL, null, UNVERSIONED);
   }
 }
-let builtAt: string | null = null;
 
 const linesCache = new Map<string, TransitLine[]>();
 function lines(modes: Mode[]): TransitLine[] {
@@ -97,7 +109,9 @@ async function handle(req: TransitRequest): Promise<unknown> {
   switch (req.op) {
     case 'vehicles': {
       if (!engine) return { status: indexState, error: indexError, version: null, realtime, t0: null, t1: null, vehicles: [], counts: {}, withRealtime: 0 };
-      return { status: 'ready', version, realtime, ...engine.snapshot(now(), rt) };
+      // The window only holds predictions up to RT_AHEAD_S past the feed time: older data would show stale delays.
+      const fresh = rt && now() / 1000 - rt.feedTime < RT_AHEAD_S ? rt : null;
+      return { status: 'ready', version, realtime, ...engine.snapshot(now(), fresh) };
     }
     case 'routes':
       return { version, routes: engine?.index.routes.map((r) => ({ name: r.name, mode: r.mode, color: lineColor(r.name, r.mode, r.color), line: lineKey(r.mode, r.name) })) ?? [] };

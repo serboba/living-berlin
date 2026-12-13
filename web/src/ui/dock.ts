@@ -183,7 +183,7 @@ export function createDock(controllers: LayerController[], opts: { onToggle: () 
     if (open) requestAnimationFrame(edges);
   };
   handle.addEventListener('click', () => setOpen(el.classList.contains('is-collapsed')));
-  if (window.matchMedia('(max-width: 699px)').matches) setOpen(false);
+  if (window.matchMedia('(max-width: 699px), (max-height: 500px) and (orientation: landscape)').matches) setOpen(false);
   onPinsChange(() => update());
 
   const update = (now = Date.now()) => {

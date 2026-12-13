@@ -68,7 +68,7 @@ html.lb-root #map { position: absolute; inset: 0; }
 /* ---------- zones ---------- */
 .lb-zone--tl { top: 16px; left: 16px; width: 316px; bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
 .lb-zone--top { top: 16px; left: 50%; transform: translateX(-50%); }
-.lb-zone--right { top: 16px; right: 16px; width: 344px; }
+.lb-zone--right { top: 16px; right: 16px; width: 344px; bottom: 84px; } /* clears the camera bar */
 .lb-zone--bottom { bottom: 18px; left: 352px; right: 476px; display: flex; justify-content: center; }
 .lb-zone--bottom > .lb-timeline { width: 100%; max-width: 620px; }
 .lb-zone--br { bottom: 18px; right: 16px; }
@@ -343,7 +343,8 @@ kbd, .lb-hud kbd {
 /* ---------- info card ---------- */
 .lb-card {
   --accent-sel: var(--lb-accent);
-  overflow: hidden; padding: 0 0 14px;
+  overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  max-height: 100%; padding: 0 0 14px;
   opacity: 0; transform: translateX(18px) scale(0.985); transform-origin: top right;
   transition: opacity 0.24s var(--lb-ease), transform 0.32s var(--lb-ease);
 }
@@ -371,6 +372,7 @@ kbd, .lb-hud kbd {
 .lb-card-fields dt, .lb-card-fields dd { padding: 7px 0; border-top: 1px solid var(--lb-line); font-size: 12.5px; }
 .lb-card-fields dt { color: var(--lb-muted); padding-right: 16px; }
 .lb-card-fields dd { text-align: right; font-weight: 560; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lb-card-link { color: var(--lb-accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--lb-accent) 40%, transparent); text-underline-offset: 2px; -webkit-user-select: text; user-select: text; }
 .lb-card-gone { margin: 10px 18px 0 !important; font-size: 12px; color: var(--lb-stale); }
 .lb-card-foot { display: flex; gap: 8px; padding: 12px 18px 0; }
 .lb-btn {
@@ -464,7 +466,7 @@ kbd, .lb-hud kbd {
   .lb-zone--top { left: 348px; right: 16px; transform: none; display: flex; justify-content: flex-end; }
   .lb-stat { min-width: 0; padding: 8px 14px 9px; }
   .lb-stat-num { font-size: 25px; }
-  .lb-zone--right { top: 104px; }
+  .lb-zone--right { top: 104px; bottom: 180px; } /* clears the timeline + camera bar */
   .lb-zone--bottom { right: 16px; bottom: 76px; justify-content: flex-end; }
   .lb-root .maplibregl-ctrl-bottom-right { bottom: 172px; }
 }
@@ -495,7 +497,7 @@ kbd, .lb-hud kbd {
   .lb-stat-label { font-size: 10.5px; gap: 5px; }
 
   /* dock → bottom sheet */
-  .lb-dock { position: fixed; left: 0; right: 0; bottom: 0; max-height: 62vh; border-radius: 18px 18px 0 0; border-bottom: 0; z-index: 3; padding-bottom: env(safe-area-inset-bottom); }
+  .lb-dock { position: fixed; left: 0; right: 0; bottom: 0; max-height: 62vh; max-height: 62dvh; border-radius: 18px 18px 0 0; border-bottom: 0; z-index: 3; padding-bottom: env(safe-area-inset-bottom); }
   .lb-dock-handle { padding: 16px 18px 14px; position: relative; }
   .lb-dock-handle::before { content: ''; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); }
   .lb-dock-handle .lb-ic--chev { transform: none; }
@@ -511,7 +513,7 @@ kbd, .lb-hud kbd {
 
   /* card → bottom sheet above the dock */
   .lb-zone--right { top: auto; bottom: 0; left: 0; right: 0; width: auto; z-index: 4; }
-  .lb-card { border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(40px); padding-bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 70vh; overflow: auto; }
+  .lb-card { border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(40px); padding-bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 70vh; max-height: 70dvh; overflow: auto; }
   .lb-card.is-in { transform: none; }
 
   .lb-zone--bottom { left: 10px; right: 10px; width: auto; transform: none; bottom: 70px; }
@@ -530,4 +532,59 @@ kbd, .lb-hud kbd {
 
   .lb-credits, .lb-shortcuts { left: 8px; right: 8px; width: auto; bottom: 8px; top: auto; translate: none; max-height: 75vh; overflow: auto; z-index: 6; }
   .lb-root .maplibregl-ctrl-bottom-right { bottom: 132px; right: 4px; }
+}
+
+/* ---------- short landscape screens (phones on their side) ----------
+   Left column (brand + collapsible dock), camera column on the right, stats and timeline in between,
+   the card as a side panel. Keeps clear of the notch / home indicator. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .lb-hud { --sl: max(8px, env(safe-area-inset-left)); --sr: max(8px, env(safe-area-inset-right)); --sb: max(8px, env(safe-area-inset-bottom)); --colw: 236px; --mid-l: calc(var(--sl) + var(--colw) + 8px); --mid-r: calc(var(--sr) + 50px); }
+  .lb-zone--tl { top: 8px; left: var(--sl); right: auto; width: var(--colw); bottom: var(--sb); gap: 6px; }
+  .lb-brand { padding: 8px 10px 8px 12px; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; border-radius: 14px; }
+  .lb-wordmark { font-size: 15px; }
+  .lb-brand-top { grid-column: 1; }
+  .lb-brand-top .lb-live-tag, .lb-date, .lb-wx-wind { display: none; }
+  .lb-brand-row { grid-column: 1; margin-top: 4px; justify-content: flex-start; }
+  .lb-clock-hm { font-size: 22px; }
+  .lb-clock-s { font-size: 13px; }
+  .lb-wx { grid-column: 2; grid-row: 1 / 3; margin: 0; padding: 0 0 0 10px; border: 0; border-left: 1px solid var(--lb-line); grid-template-columns: auto auto; row-gap: 0; column-gap: 5px; }
+  .lb-wx-text { grid-column: 1 / 3; }
+  .lb-wx-cond { font-size: 11px; color: var(--lb-muted); font-weight: 550; }
+  .lb-ic--wx { width: 20px; height: 20px; }
+  .lb-wx-temp { font-size: 19px; }
+
+  .lb-dock { position: relative; left: auto; right: auto; bottom: auto; max-height: none; border-radius: 14px; border-bottom: 1px solid var(--lb-line); padding-bottom: 0; z-index: auto; }
+  .lb-dock-handle { padding: 10px 12px; }
+  .lb-dock-handle::before { display: none; }
+  .lb-dock-handle .lb-ic--chev { transform: rotate(180deg); }
+  .lb-dock.is-collapsed .lb-dock-handle .lb-ic--chev { transform: none; }
+  .lb-chips { padding: 2px 8px 8px; }
+
+  .lb-zone--top { top: 8px; left: var(--mid-l); right: var(--mid-r); transform: none; display: flex; justify-content: center; }
+  .lb-stats { overflow-x: auto; scrollbar-width: none; padding: 2px; border-radius: 12px; max-width: 100%; }
+  .lb-stat { padding: 5px 12px 6px; min-width: 0; gap: 2px; flex: 0 0 auto; }
+  .lb-stat-num { font-size: 19px; }
+  .lb-stat-num.is-text { font-size: 14px; line-height: 19px; }
+  .lb-stat-label { font-size: 10.5px; gap: 5px; }
+  .lb-stat-unpin { display: none !important; }
+
+  .lb-zone--br { top: 8px; bottom: auto; right: var(--sr); }
+  .lb-camera-bar { flex-direction: column; padding: 2px; border-radius: 12px; }
+  .lb-cbtn { width: 36px; height: 32px; padding: 0; }
+  .lb-cbtn-label, .lb-cbtn--views .lb-views-name, .lb-cbtn--views .lb-ic--chev { display: none; }
+  .lb-cbtn--views { min-width: 0; padding: 0; justify-content: center; }
+  .lb-sep { width: 20px; height: 1px; margin: 2px 0; }
+  .lb-views { bottom: auto; top: 0; right: calc(100% + 8px); width: 240px; max-height: calc(100vh - 16px); overflow-y: auto; transform-origin: top right; }
+
+  .lb-zone--bottom { left: var(--mid-l); right: var(--mid-r); bottom: var(--sb); justify-content: center; }
+  .lb-timeline { padding: 6px 12px 4px 8px; gap: 10px; border-radius: 14px; }
+  .lb-tl-play { width: 32px; height: 32px; }
+  .lb-tl-title, .lb-tl-scale { display: none; }
+
+  .lb-zone--right { top: 8px; bottom: var(--sb); right: var(--mid-r); left: auto; width: min(320px, calc(100vw - var(--colw) - 90px)); z-index: 4; }
+  .lb-card { border-radius: var(--lb-r-panel); border-bottom: 1px solid var(--lb-line); padding-bottom: 12px; max-height: 100%; transform: translateX(18px) scale(0.985); }
+  .lb-card.is-in { transform: none; }
+
+  .lb-credits, .lb-shortcuts { left: var(--sl); right: auto; top: 8px; bottom: auto; width: min(380px, calc(100vw - 16px)); translate: none; max-height: calc(100% - 16px); overflow: auto; z-index: 6; }
+  .lb-root .maplibregl-ctrl-bottom-right { bottom: 4px; right: max(4px, env(safe-area-inset-right)); }
 }

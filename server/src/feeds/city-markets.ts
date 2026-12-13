@@ -65,7 +65,11 @@ const url = (s: string | undefined) => {
 export async function fetchMarkets(): Promise<MarketsData> {
   const [s1, s2] = await Promise.allSettled([osmSnapshot(), xmasRaw()]);
   if (s1.status === 'rejected' && s2.status === 'rejected') throw new Error(`OSM: ${s1.reason?.message ?? s1.reason}; berlin.de: ${s2.reason?.message ?? s2.reason}`);
-  const snap = s1.status === 'fulfilled' ? s1.value : null;
+  // osmSnapshot() only rejects when there is no snapshot at all (it falls back to the previous one otherwise). Don't
+  // publish a Christmas-only result then: the hub would keep it for the whole hourly interval and the weekly markets
+  // would vanish. Failing lets the hub keep the last good data and retry within minutes.
+  if (s1.status === 'rejected') throw new Error(`OSM weekly markets unavailable (${s1.reason?.message ?? s1.reason}); keeping the last good data`);
+  const snap = s1.value;
   const xmas = s2.status === 'fulfilled' ? s2.value : null;
   const now = Date.now();
   const w = hoursWindow(now);

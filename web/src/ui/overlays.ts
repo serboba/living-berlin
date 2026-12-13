@@ -13,10 +13,14 @@ function panel(id: string, titleText: string, cls: string, body: HTMLElement[], 
 
 function toggler(el: HTMLElement, focusEl: HTMLElement, onOpen?: () => void) {
   let returnTo: HTMLElement | null = null;
+  let hideTimer = 0;
+  // "Open" means shown and not on its way out (the element stays visible during the fade-out).
+  const isOpen = () => !el.hidden && !hideTimer;
   return {
-    get open() { return !el.hidden; },
+    get open() { return isOpen(); },
     show() {
-      if (!el.hidden) return;
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
+      if (!el.hidden) { el.classList.add('is-in'); return; }
       returnTo = document.activeElement as HTMLElement | null;
       onOpen?.();
       el.hidden = false;
@@ -24,9 +28,9 @@ function toggler(el: HTMLElement, focusEl: HTMLElement, onOpen?: () => void) {
       focusEl.focus();
     },
     hide() {
-      if (el.hidden) return;
+      if (!isOpen()) return;
       el.classList.remove('is-in');
-      setTimeout(() => { el.hidden = true; }, 220);
+      hideTimer = window.setTimeout(() => { hideTimer = 0; el.hidden = true; }, 220);
       returnTo?.focus?.();
     },
   };

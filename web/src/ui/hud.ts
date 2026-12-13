@@ -71,7 +71,7 @@ export function mountHud(opts: MountHudOptions): Hud {
   if (loader.el.isConnected) document.body.append(loader.el);
 
   // OSM's guidelines allow tucking the attribution behind the (i) button on small screens only.
-  if (window.matchMedia('(max-width: 699px)').matches) {
+  if (window.matchMedia('(max-width: 699px), (max-height: 500px)').matches) {
     map.once('load', () => {
       const a = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
       a?.classList.remove('maplibregl-compact-show');

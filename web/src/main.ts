@@ -59,6 +59,8 @@ const hud = mountHud({
   credits: async () => (await getJSON<{ credits: string[] }>('/api/status')).credits,
 });
 hud.setLoading(0.15, 'Loading the city');
+// Hard cap: the loader must never outlive a slow style/tile load or a missing feed.
+const loaderCap = setTimeout(() => hud.hideLoading(), 12_000);
 
 // ---------- selection ----------
 // The HUD closes its card (button, Esc) by calling its own showSelection(null); wrap it so highlights clear too.
@@ -105,11 +107,16 @@ map.on('load', () => {
   weather.start();
   started = true;
   // Hide the loader once transit has its first snapshot (or after a few seconds regardless).
+  const hasTransit = controllers.includes(transit);
   const t0 = Date.now();
   const wait = setInterval(() => {
-    const m = transit.meta();
-    hud.setLoading(Math.min(0.95, 0.6 + (Date.now() - t0) / 8000), 'Placing trains, trams and buses');
-    if (m.updated || Date.now() - t0 > 6000) { clearInterval(wait); hud.setLoading(1); hud.hideLoading(); }
+    hud.setLoading(Math.min(0.95, 0.6 + (Date.now() - t0) / 8000), hasTransit ? 'Placing trains, trams and buses' : 'Connecting live feeds');
+    if (!hasTransit || transit.meta().updated || Date.now() - t0 > 6000) {
+      clearInterval(wait);
+      clearTimeout(loaderCap);
+      hud.setLoading(1);
+      hud.hideLoading();
+    }
   }, 200);
 });
 
