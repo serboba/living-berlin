@@ -255,3 +255,12 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 - Found and fixed: VBB shapes detour to each stop's platform pole and back (~30k spikes, mostly S-Bahn/bus/regional).
   `despikeShapes` drops them at index load (~130 ms), which also removes zig-zags from the drawn network and twitching at stops.
 - Debug hook: `window.__transit.vehicles()`.
+
+## Traffic, look, card (Dec 2026)
+- Simulated street traffic (`layers/feeds/traffic.ts`, `_traffic-sim.ts`): cars on OSM main roads from the base map's
+  vector tiles, density by Berlin local time (quiet at night, peaks 07:30–08:30 and ~17:00, lower at weekends), head- and
+  taillights after dusk. Clearly labelled "Simulated", not live (no open floating-car data exists, §4.8). Capped at 2,200 cars.
+  Re-reading roads after a pan costs ~20–150 ms; if it stutters, skip tertiary below z14 or spread over idle time.
+- Brighter transit colours (HSL remap in `vivid()`), new window textures, contact-shadow layer, plaster day palette.
+- Follow camera fixed (eased in lon/lat; screen-space steering ran away near the horizon). Phone card is a 38% sheet.
+- Bike share starts off. Stat strip removed. Tutorial has a "Planes overhead" step.

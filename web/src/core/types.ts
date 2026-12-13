@@ -9,6 +9,8 @@ export interface LayerMeta {
   updated: number | null; // ms epoch of the last successful upstream fetch (server-side)
   stale: boolean;
   error?: string | null;
+  /** Not live data (e.g. simulated traffic): the HUD shows "Simulated" instead of a live/stale status. */
+  simulated?: boolean;
   /** One short line for the HUD, e.g. "1,024 vehicles · 977 live". */
   summary: string;
   /** Headline numbers for the HUD stat tiles, e.g. { Vehicles: 1024, 'On time': '82%' }. */

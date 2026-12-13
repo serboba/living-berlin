@@ -27,6 +27,7 @@ export interface ApiResponse {
 
 export const STATIC_CREDITS = [
   'Base map: © OpenStreetMap contributors, OpenFreeMap, OpenMapTiles',
+  'Traffic: simulated from time-of-day patterns (not live data); roads © OpenStreetMap contributors',
   'Concept: inspired by Living DC (asbadatala) and Living Boston (Philip Anderson)',
 ];
 

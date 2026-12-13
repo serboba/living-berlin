@@ -5,12 +5,13 @@ import { icon } from './icons.ts';
 import { GROUPS, groupOf, hueOf, isPinned, onPinsChange, pinKey, togglePin, type Group } from './layerinfo.ts';
 import type { LayerController, LayerMeta } from '../core/types.ts';
 
-type Status = 'live' | 'stale' | 'error' | 'waiting';
-const STATUS_TEXT: Record<Status, string> = { live: 'Live', stale: 'Stale', error: 'Offline', waiting: 'Waiting' };
+type Status = 'live' | 'stale' | 'error' | 'waiting' | 'simulated';
+const STATUS_TEXT: Record<Status, string> = { live: 'Live', stale: 'Stale', error: 'Offline', waiting: 'Waiting', simulated: 'Simulated' };
 const GROUP_ICON: Record<Group, string> = { Move: 'g-move', City: 'g-city', Nature: 'g-nature', Sky: 'g-sky' };
 const FILTER_KEY = 'lb-hud-filter';
 
 function status(m: LayerMeta): Status {
+  if (m.simulated) return 'simulated';
   if (m.error && m.updated == null) return 'error';
   if (m.updated == null) return 'waiting';
   if (m.stale || m.error) return 'stale';
@@ -87,11 +88,11 @@ function layerCard(c: LayerController, onToggle: () => void) {
     card.classList.toggle('is-off', !c.visible);
     sw.setAttribute('aria-checked', String(c.visible));
     dot.title = m.error ? `${STATUS_TEXT[s]}: ${m.error}` : STATUS_TEXT[s];
-    setText(age, s === 'error' ? 'offline' : s === 'waiting' ? '' : shortAgo(m.updated, now));
+    setText(age, s === 'error' ? 'offline' : s === 'waiting' ? '' : s === 'simulated' ? 'sim' : shortAgo(m.updated, now));
     setText(summary, m.summary || (s === 'waiting' ? 'Waiting for the first update' : ''));
     summary.title = m.summary || '';
     setText(statusLine.firstChild as Element, STATUS_TEXT[s]);
-    setText(statusLine.lastChild as Element, s === 'error' ? (m.error ? String(m.error) : 'Feed unreachable, retrying') : ago(m.updated, now));
+    setText(statusLine.lastChild as Element, s === 'error' ? (m.error ? String(m.error) : 'Feed unreachable, retrying') : s === 'simulated' ? 'not live data' : ago(m.updated, now));
     renderStats(Object.entries(m.stats ?? {}));
     const legend = m.legend ?? [];
     const key = JSON.stringify(legend);
