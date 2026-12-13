@@ -8,7 +8,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
 import type { WarnArea, Warning, WarningsData } from '../../../../server/src/feeds/warnings.ts';
-import { fmtDateTime, groundGlow, hexRgb, isDark, pollFeed, smooth, type RGB } from './_glow.ts';
+import { fmtDateTime, groundGlow, hexRgb, isDark, pollFeed, smooth, type RGB , CHARSET } from './_glow.ts';
 
 const ID = 'warnings';
 const POLL_MS = 3 * 60_000;
@@ -114,7 +114,7 @@ export default function createWarningsLayer(): LayerController {
           getPosition: (x) => [x.a.lon, x.a.lat, 260],
           getText: (x) => [...new Set(warningsAt(x.a).filter((w) => active(w, nowMs)).map((w) => w.event))].join(' · ').toUpperCase(),
           getSize: 11, sizeUnits: 'pixels', fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 700,
-          characterSet: 'auto',
+          characterSet: CHARSET,
           getColor: (x) => (dark ? [...LEVEL_RGB[x.lv - 1], 235] : [70, 50, 10, 235]) as any,
           background: true, backgroundPadding: [8, 4],
           getBackgroundColor: (x) => (dark ? [18, 16, 10, 190] : [...LEVEL_RGB[x.lv - 1], 215]) as any,

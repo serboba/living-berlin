@@ -124,6 +124,10 @@ export function groundGlow<D>(p: {
   });
 }
 
+/** Glyphs for TextLayers: printable ASCII plus German letters and the symbols the labels use (explicit, so the font
+ * atlas is built once instead of being regrown on the fly). */
+export const CHARSET = [...Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)), ...'äöüÄÖÜßéè°↑↓→·−±–'];
+
 // ---------- formatting ----------
 export function fmtAgo(ms: number, now = Date.now()): string {
   const m = Math.round((now - ms) / 60000);

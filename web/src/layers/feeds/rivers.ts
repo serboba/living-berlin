@@ -10,7 +10,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
 import type { Gauge, RiversData } from '../../../../server/src/feeds/rivers.ts';
-import { clamp01, fmtAgo, fmtTime, groundGlow, hexRgb, isDark, mixRgb, pollFeed, rgbHex, type RGB, blendFor } from './_glow.ts';
+import { clamp01, fmtAgo, fmtTime, groundGlow, hexRgb, isDark, mixRgb, pollFeed, rgbHex, type RGB, blendFor , CHARSET } from './_glow.ts';
 
 const ID = 'rivers';
 const POLL_MS = 5 * 60_000; // server refreshes every 15 min; 5 min keeps the client within a few minutes of it
@@ -211,7 +211,7 @@ export default function createRiversLayer(): LayerController {
           id: `${ID}-level`, data: gs,
           getPosition: (g) => [g.lon, g.lat, (zOf(g, g.hhw ?? g.level) ?? STEM) + 8],
           getText: (g) => `${Math.round(g.level)} cm ${g.trend === 'rising' ? '↑' : g.trend === 'falling' ? '↓' : '→'}`,
-          getSize: 12, sizeUnits: 'pixels', fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 650, characterSet: 'auto',
+          getSize: 12, sizeUnits: 'pixels', fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 650, characterSet: CHARSET,
           getColor: (g) => (dark ? [...colorOf(g), 245] : [15, 45, 70, 240]) as [number, number, number, number],
           outlineWidth: 2, outlineColor: dark ? [6, 14, 24, 210] : [255, 255, 255, 230], fontSettings: { sdf: true },
           getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',
@@ -236,7 +236,7 @@ export default function createRiversLayer(): LayerController {
             id: `${ID}-lock-label`, data: zoomNow() >= 12.8 ? locks.filter((l) => l.head !== null) : [],
             getPosition: (l) => l.label,
             getText: (l) => `${l.key} lock  ${l.head!.toFixed(2)} m`,
-            getSize: 11, sizeUnits: 'pixels', fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 600, characterSet: 'auto',
+            getSize: 11, sizeUnits: 'pixels', fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 600, characterSet: CHARSET,
             getColor: dark ? [225, 245, 255, 230] : [20, 50, 70, 230],
             outlineWidth: 2, outlineColor: dark ? [6, 18, 28, 200] : [255, 255, 255, 220], fontSettings: { sdf: true },
             getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',

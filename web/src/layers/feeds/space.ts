@@ -12,7 +12,7 @@ import type { SatRec } from 'satellite.js';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
 import type { SpaceData } from '../../../../server/src/feeds/space.ts';
 import { sunPosition } from '../../map/sun.ts';
-import { blendFor, fmtDateTime, fmtDuration, groundGlow, isDark, pollFeed } from './_glow.ts';
+import { blendFor, fmtDateTime, fmtDuration, groundGlow, isDark, pollFeed , CHARSET } from './_glow.ts';
 import { compass, epochOf, look, nextPass, satrecOf, type Look, type Pass } from './_orbits.ts';
 
 const ID = 'space';
@@ -222,7 +222,7 @@ export default function createSpaceLayer(): LayerController {
           new TextLayer<Up>({
             id: `${ID}-iss-label`, data: [issNow], getPosition: (u) => u.pos,
             getText: (u) => `ISS  ${Math.round(u.look.el)}°`, getSize: 12, sizeUnits: 'pixels',
-            fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 650, characterSet: 'auto',
+            fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 650, characterSet: CHARSET,
             getColor: dark ? [255, 240, 210, 240] : [60, 45, 20, 240], outlineWidth: 2,
             outlineColor: dark ? [10, 12, 24, 220] : [255, 255, 255, 220], fontSettings: { sdf: true },
             getPixelOffset: [12, -12], getTextAnchor: 'start', getAlignmentBaseline: 'bottom',
