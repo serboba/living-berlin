@@ -104,6 +104,8 @@ export class CloudField {
     const az = (i.sunAz * Math.PI) / 180;
     const fh = Math.hypot(cam.fwd[0], cam.fwd[1]) || 1;
     const fx = cam.fwd[0] / fh, fy = cam.fwd[1] / fh;
+    // Keep the map centre (what the user is looking at) clear: fade clouds out to a bit beyond it.
+    const dc = Math.hypot(cam.cx - cam.x, cam.cy - cam.y);
 
     for (const [k, wOct] of [[k0, 1 - sstep(0, 1, frac)], [k0 + 1, sstep(0, 1, frac)]] as [number, number][]) {
       if (wOct < 0.01) continue;
@@ -135,7 +137,7 @@ export class CloudField {
 
         // Fade clouds that would sit between the camera and the city, or cut through the camera.
         const H = Math.max(120, Math.abs(cam.alt - h));
-        const near = sstep(2.4 * H, 3.7 * H, Math.hypot(x - cam.x, y - cam.y));
+        const near = sstep(Math.max(2.4 * H, 1.15 * dc), Math.max(3.7 * H, 1.75 * dc), Math.hypot(x - cam.x, y - cam.y));
         const through = sstep(0.15 * size, 0.5 * size, Math.abs(cam.alt - h));
         const behind = (x - cam.x) * fx + (y - cam.y) * fy < -size;
         let a = base * near * through * (night > 0.5 ? 0.8 : 1);

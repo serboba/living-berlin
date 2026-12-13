@@ -128,7 +128,7 @@ interface Veh {
 interface Trail { path: number[]; ts: number[]; color: RGBA; w: number }
 
 function cleanStop(s: string): string {
-  return s.replace(/\s*\((Berlin|Bln)\)\s*$/i, '').trim();
+  return s.replace(/\s*\((Berlin|Bln)\)/gi, '').replace(/\s*\[[^\]]*\]/g, '').replace(/\s{2,}/g, ' ').trim();
 }
 function shortStop(s: string): string {
   return cleanStop(s).replace(/^(S\+U|S|U)\s+/, '');

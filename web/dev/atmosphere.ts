@@ -23,7 +23,7 @@ if (q.has('wx') || q.has('cover') || q.has('rate')) {
 
 const atmo = createAtmosphere({ preview });
 const { map } = createHarness([atmo as unknown as LayerController]);
-atmo.onLightning((level) => { if (level > 0.5) console.debug('lightning', level.toFixed(2)); });
+atmo.onLightning((level) => { if (level > 0.15) console.debug('lightning', level.toFixed(2)); });
 
 (window as any).__atmo = atmo;
 const panel = document.getElementById('panel')!;

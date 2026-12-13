@@ -82,7 +82,7 @@ export class PrecipOverlay {
   }
 
   private spawn(i: number, cam: Cam, k: number, windX: number, windY: number, fresh: boolean) {
-    const far = k === SNOW ? 16 : 24, near = k === SNOW ? 0.8 : 1.2;
+    const far = k === SNOW ? 16 : 24, near = k === SNOW ? 0.8 : 2;
     const d = near + (far - near) * Math.pow(Math.random(), 0.85);
     const sx = (Math.random() * 1.2 - 0.1) * cam.w, sy = (Math.random() * 1.25 - 0.15) * cam.h;
     const q = unproject(cam, sx, sy, d);
@@ -139,7 +139,8 @@ export class PrecipOverlay {
     for (let k = prev; k < this.alive; k++) this.spawn(k, cam, pick(), i.windX, i.windY, true);
     if (!this.alive) { this.drawn = 0; return; }
 
-    const light = nightTint([214, 222, 236], [150, 162, 186]);
+    // Rain reads darker than a bright daytime city and lighter than the lit night city.
+    const light = i.kind === 'rain' ? nightTint([118, 132, 152], [176, 188, 210]) : nightTint([214, 222, 236], [150, 162, 186]);
     const intensity = 0.55 + 0.45 * Math.min(1, rate / 3);
     // Rain streaks are batched into three depth buckets (one stroke call each).
     const buckets: [number, number, number][] = [[0, 9, 1.5], [9, 15, 1.05], [15, 99, 0.75]]; // depth range, width
