@@ -300,5 +300,6 @@ body.lbh .lbh-dockp .lbh-fchip{flex:1 0 auto;justify-content:center;padding:0 5p
 @media (max-width:760px){
   body.lbh .panel.peek{max-height:min(150px,26dvh);overflow:hidden;cursor:pointer;padding-bottom:30px}
   body.lbh .panel.peek h2{font-size:19px}
+  body.lbh:has(aside.panel:not([hidden])) .status{display:none}
   body.lbh .panel.peek::after{content:'Tap for details';position:absolute;left:0;right:0;bottom:0;padding:18px 0 9px;text-align:center;font-size:12px;font-weight:650;letter-spacing:.02em;color:var(--ink);background:linear-gradient(#151a2000,#151a20f0 55%);pointer-events:none;border-radius:0 0 14px 14px}
 }
