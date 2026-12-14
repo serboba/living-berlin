@@ -107,6 +107,14 @@
     ]
   ],
   "text": {
+    "layers": {
+      "rail": "U-Bahn, S-Bahn & trams",
+      "commuter": "Regional trains",
+      "bus": "Buses",
+      "sea": "Ferries & boats",
+      "buoys": "River & canal levels",
+      "bikes": "Bike & scooter sharing"
+    },
     "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
   },
   "units": "metric",

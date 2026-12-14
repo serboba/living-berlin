@@ -14,7 +14,7 @@ import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta } from '../../core/types.ts';
 import type { FocusId } from '../../core/focus.ts';
 import { b3dModule, uniformsFor, setOsmHiddenSet, setLandmarksCover, type B3dProps } from './buildings3d.ts';
-import { FAR_LAYER, FAR_SRC } from '../../map/far-buildings.ts';
+import { FAR_LAYER, FAR_SRC, farFeatures } from '../../map/far-buildings.ts';
 import { decodeLandmarks, inOutline, type Landmarks3dHeader, type Landmark3dMesh } from '../../../../shared/landmarks3d.ts';
 import assetUrl from '../../assets/landmarks3d.bin.gz?url';
 
@@ -220,14 +220,11 @@ export default function createLandmarks3dLayer(): LayerController {
 
   const syncFar = () => {
     if (!map || !header) return;
-    const src = map.getSource(FAR_SRC) as maplibregl.GeoJSONSource | undefined;
-    if (!src) return;
-    void src.getData().then((d) => {
-      const fc = d as { features?: { id?: number; geometry?: { type: string; coordinates: unknown } }[] };
-      if (!map || !fc.features?.length) return;
-      if (fc !== farData) { farData = fc; farIds = farIdsUnder(fc.features, header!.landmarks.map((l) => l.outline)); }
-      setFarHidden(map, active() ? farIds : null);
-    }).catch(() => {});
+    // the far skyline's features from its own loader (no worker round trip); ids are computed once per dataset
+    const fc = farFeatures() as { features?: { id?: number; geometry?: { type: string; coordinates: unknown } }[] } | null;
+    if (!fc?.features?.length) return;
+    if (fc !== farData) { farData = fc; farIds = farIdsUnder(fc.features, header.landmarks.map((l) => l.outline)); }
+    setFarHidden(map, active() ? farIds : null);
   };
 
   const sync = () => {
@@ -260,7 +257,7 @@ export default function createLandmarks3dLayer(): LayerController {
     start(m) {
       map = m;
       // the far skyline's data arrives later (after the first idle): hide its blocks under the models then
-      m.on('sourcedata', (e: maplibregl.MapSourceDataEvent) => { if (e.sourceId === FAR_SRC && e.isSourceLoaded && header) syncFar(); });
+      m.on('sourcedata', (e: maplibregl.MapSourceDataEvent) => { if (e.sourceId === FAR_SRC && e.isSourceLoaded && header && farData !== farFeatures()) syncFar(); });
       void load();
     },
     onStyleLoad(m) { map = m; farData = null; sync(); },

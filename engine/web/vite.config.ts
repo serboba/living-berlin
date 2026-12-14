@@ -2,7 +2,7 @@
 //   build:  vite build --config engine/web/vite.config.ts     → dist/3d/  (after the classic app, which empties dist/)
 //   dev:    vite --config engine/web/vite.config.ts           → http://localhost:5174/3d/
 // The baked city is not part of this build: tools/fetch-city-tiles.mjs puts it in dist/city/ (production), and the dev
-// server serves it from data/city/ (or CITY_TILES_DIR). /api/* goes to the classic dev server (npm run dev:server).
+// server serves it from data/city/ (or CITY_TILES_DIR). /api/* and /data/* (the transit index) go to the classic dev server (npm run dev:server).
 import { defineConfig, type Plugin } from 'vite';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join, normalize, resolve } from 'node:path';
@@ -44,7 +44,7 @@ export default defineConfig({
   publicDir: join(root, 'static'),
   build: { outDir: join(repo, 'dist/3d'), emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 1200 },
   worker: { format: 'es' },
-  server: { port: 5174, host: true, proxy: { '/api': { target: process.env.VITE_API || 'http://127.0.0.1:8787', changeOrigin: true } } },
+  server: { port: 5174, host: true, proxy: { '/api': { target: process.env.VITE_API || 'http://127.0.0.1:8787', changeOrigin: true }, '/data': { target: process.env.VITE_API || 'http://127.0.0.1:8787', changeOrigin: true } } },
   preview: { port: 4174 },
   plugins: [city],
 });

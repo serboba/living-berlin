@@ -754,6 +754,11 @@ Layer **"Landmarks in 3D"** (group City, on by default): `web/src/layers/feeds/l
     itself where OSM's parts are incomplete (Gendarmenmarkt churches, Konzerthaus, Alte Nationalgalerie, Altes Museum,
     Charlottenburg, Humboldt Forum body). LoD2's generalised dome pyramids (steep roof faces above 40 m) are replaced
     by revolved domes fitted to the drum (Französischer Dom 50.1–61.4 m, Deutscher Dom 51.2–63.0 m, Ø 18.5 m).
+    OSM maps the Deutscher Dom's pentagonal church body west of the tower as a separate unnamed way (w43347597), so
+    its outline also takes the LoD2 footprint `lod2:DEBE01YYK00004Lg` (an outline ref can name a LoD2 gml:id); the
+    same for the Französischer Dom's Friedrichstadtkirche (w43346292, `lod2:DEBE01YYK000000j`).
+    Each LoD2 building's ground vertices are pulled down to the model's common ground, so porticos on raised
+    plinths don't float above the flat map; roofs keep their measured heights.
   - Documented dimensions where neither maps the element: Fernsehturm shaft taper (OSM: plain cylinder; sphere,
     upper shaft and antenna bands are OSM's), Victoria on the Siegessäule (58.6 → 67 m, Wikidata P2048), Quadriga
     block (20 → 26 m, P2048), Berliner Dom lantern crown (82 → 98 m, P2048), Funkturm lattice (OSM maps it as a solid
@@ -823,3 +828,154 @@ See `engine/README.md`.
 
 **Open:** radar drape (`/api/img` relay), departures, transit/bikes/rivers adapters, history playback, the fallback
 film (`/media/preview.mp4` does not exist for Berlin), and the bake has no GTFS lines (`bake.json` "gtfs": []).
+
+## Engine migration: classic feeds (Dec 2026)
+
+Ported to the engine as adapters in `engine/web/src/berlin/adapters/` (helpers in `engine/web/src/berlin/feeds/`),
+each with its licence in the "Data sources" drawer:
+
+- **Bike share** (`bikeshare.ts`): nextbike stations (`/api/bikes`), Call a Bike stations (`/api/feeds/callabike`) →
+  `bikeshare` (ring = bikes / capacity, card: bikes, open docks, Empty/Full/Open). Free-floating nextbike/Call a Bike
+  bikes and Dott e-scooters (`/api/feeds/dott-scooters`) are grouped into 250 m cells (`feeds/cluster.ts`): GBFS ids
+  rotate per rental and ~8,000 single marks would crowd the map. Scooter cards say "E-scooters" and average battery
+  (`ui/app.ts`: the bikeshare card now reads optional `props.kick` / `props.unit`). Dott zones: not ported.
+- **Rivers** (`rivers.ts`): 20 PEGELONLINE gauges → `gauge` with readings (level, vs mean, usual range, state, trend,
+  surface NHN, lock step, water temperature). The engine's water level (`tide` → `U.uTide`) is **not** driven: it moves
+  the 260 km sea plane and the reflection mirror; Berlin has no sea or tidal water in the bake and its rivers sit at
+  ~29–35 m NHN, so any level would flood low ground. Real values are on the cards.
+- **Rain radar** (`radar.ts`, `feeds/radar.ts`, `feeds/radar-loop.ts`): the RADOLAN grid is resampled in the browser
+  into north-up PNG data URLs over the grid's lon/lat box (inverse of the corner mapping, classic colour ramp) → env
+  `radar` `{url, bounds, frames}`. `main.ts` loads data:/blob: URLs directly (others still via `/api/img`) and loops
+  the last hour (`radarLoop`). Older than 25 min (Bright Sky 5xx) → `url: null`, drape off. Bright Sky answered 502
+  all session, so the drape was not seen live; resampling is unit-tested (`tests/engine-feeds.test.ts`).
+- **Warnings** (`warnings.ts`): DWD via Bright Sky → `weather-alert` events (city-wide, districts in the card),
+  kept until their own expiry while Bright Sky is down.
+- **Air quality** (`air.ts`): BLUME/UBA stations → `sensor` (layer "Weather & environment sensors", off by default),
+  plus an `air-quality` event when a station's EAQI band is Poor or worse.
+- **Satellites** (`space.ts`, `feeds/orbits.ts`): ISS and Tiangong passes over Berlin in the next 24 h → `satellite-pass`
+  events (SGP4 via satellite.js); visible passes are listed in "what's happening". The 150 "visual" satellites are not.
+- **Roadworks/closures** (`roadworks.ts`): VIZ → `road-closure` / `traffic` (hazards) / `construction` events with the
+  street drawn as `path`.
+- **VIZ traffic** (`traffic.ts`): network (`viz-traffic-net`, fetched every 3 h) + live LOS (`viz-traffic`, 90 s) →
+  `roadsegment` lines for category I–II roads (~9,000), coloured by level of service; their mean also feeds the
+  ambient car density. Plus a `traffic` event per road with a jam (in "what's happening" only with 3+ jammed sections).
+- **Skipped: power mix** (Energy-Charts): a Germany-wide aggregate with no place in the city and no engine slot
+  (no env reading or panel uses it); an event for it would be noise.
+- `city.json` `text.layers`: "buoys" → "River & canal levels", "bikes" → "Bike & scooter sharing".
+
+## Engine migration: live public transport (Dec 2026)
+
+Transit in the 3D engine (/3d/) reuses the classic app's transit Web Worker unchanged
+(`web/src/transit/engine.worker.ts` through `web/src/transit/client.ts`): same GTFS index, same GTFS-RT delays,
+same BVG radar matching, so the vehicle count equals the classic layer's by construction.
+
+- **Files.** `engine/web/src/berlin/transit/feed.ts` (asks the worker for a snapshot every 5 s, builds entities,
+  stations, departures, next stop of the selected vehicle) and `engine/web/src/berlin/adapters/transit.ts` (hands
+  them to the Live store: the full set on each 30 s poll, each new snapshot from `tick()`; it polls
+  `/api/feeds/bvg-radar` only for its health). Small edits: `main.ts` (`transit.bind(fleet, height)`), `berlin/api.ts`
+  (`predictions` → the worker's departures for stopId `vbb:<station>`), `ui/app.ts` (card kick from `props.modeName`,
+  a Delay row, station kick from `props.kick`), `cities/berlin/city.json` (layer names), `web/vite.config.ts`
+  (dev proxy for `/data/*`, where the transit index lives).
+- **Kinds.** U-Bahn and S-Bahn → `subway` (EMU model, cars from the real train length), tram → `lightrail`,
+  regional trains → `commuter`, bus (incl. SEV) → `bus`, ferry → `ferry`. Colours: `lineColor()` (official BVG /
+  S-Bahn colours). Basis: live BVG fix → observed, timetable + GTFS-RT delay → estimated, timetable only → scheduled.
+- **Smoothness / route ids.** The Fleet glides along a Path when `props.route` names one in `fleet.rail` / `fleet.bus`.
+  Instead of mapping to shapes.json route ids (VBB has several route_ids per line, buses are keyed by name there),
+  every vehicle gets its own Path, registered under `vbb:<tripKey>` and removed when the trip ends: the stretch of GTFS
+  track the worker already sends for it (train tail at t0 → head at t0 + 6 s), at ground height + 0.4 m for trains
+  (the Fleet draws consists at the path's y). So vehicles follow the real shapes with or without a baked shapes.json;
+  shapes.json only adds the route ribbons. Three rules keep motion continuous:
+  (1) the entity position is the t0 + 6 s point and its `t` is stamped when handed to the Live store, so the Fleet's
+  glide (≈ 1.08 × the spacing of `t`) lasts until the next fix arrives, worker delays and the 1 s adapter tick included;
+  (2) never backwards: when a newer delay or live fix puts the head behind the last target (< 400 m), the vehicle
+  waits at its last target on its last track until the estimate passes it;
+  (3) forward corrections (live fixes moving a train on by hundreds of metres) keep the old track from where the
+  vehicle is drawn, joined to the new one, so it glides there instead of snapping to the new track's tail.
+  Measured (Fleet driven at 20 Hz, 60 s, ~150 vehicles within 3 km of Alexanderplatz, SwiftShader on a loaded
+  machine): largest single step 14.7 m in 50 ms (before these rules: up to 400 m); no vehicle recreated. Short pauses
+  remain when the worker is late on this loaded box (snapshots 8–9 s apart instead of 5).
+- **Stations.** Rail, tram and ferry stations (≈1,040 groups; bus-only stops left out) as `station` entities with
+  their lines and colours (from the worker's line views); the card shows the live departures board.
+- **Open.** U-Bahn runs on the surface (no tunnel flag in the GTFS index; the bake's shapes have none either);
+  headsign and next stop are fetched only for the selected vehicle (hover titles and search show no direction);
+  station cards show the time the station list was built as their age.
+
+## Engine migration: city content (Dec 2026)
+
+Christmas markets, landmarks, museums, the Berlin Wall, Divided Berlin, food & drink and the tours now run in the
+3D engine (`/3d/`). Everything reads the existing Worker feeds; nothing new upstream.
+
+- **Adapters** (`engine/web/src/berlin/adapters/`): `markets.ts` (city-markets), `landmarks.ts` (two adapters,
+  landmarks and museums, from wikidata-landmarks), `landmarks-tours.ts` (wikipedia-tours, texts only),
+  `wall.ts` (berlin-wall → `wall`, `wallpieces`, `divided`), `food.ts` (osm-food). Each has a Data sources record
+  with its licence (berlin.de CC BY, OSM ODbL, Wikidata CC0, Wikipedia CC BY-SA 4.0, Commons per file, Geoportal
+  dl-de/zero-2.0).
+- **3D** (`engine/web/src/berlin/city/`): `markets3d.ts` builds tiered trees with a star and twinkling fairy lights
+  (HDR, so they bloom at night). They are oversized and grow when zoomed out, glow only while open (from the
+  preview light time), and weekly markets get copper beacons. `wall3d.ts` draws the 1989 course as an exaggerated
+  glowing curtain and line, and the surviving pieces as painted slabs or watchtowers. Pieces are big far out and
+  real-sized up close. `sectors3d.ts` drapes the four sectors on the ground. `index.ts` (`BerlinCity`) wires these
+  in, plus labels, picking and the Divided Berlin view (Wall on, 1953 aerial on, overview flight).
+- **1953 aerial photos**: a past map (`aerial-1953`) loaded straight from the gdi.berlin.de WMS, which sends CORS
+  `*`. `live/pastmaps.ts` gained `PastMap.url` with `{z}/{x}/{y}` or `{bbox-epsg-3857}` templates.
+- **Wikipedia cards**: landmark, museum, piece and crossing entities carry `props.wiki` (text, Commons picture,
+  author and licence). `ui/app.ts` renders the engine's own Wikipedia card from that instead of the `/city/wiki`
+  relay our Worker lacks.
+- **Tours**: `city/tours.ts` turns `shared/tours.ts` plus the tour-wiki texts into the engine's `Tour[]`, with
+  4 walks plus "Viewpoints over Berlin". Stop pictures are Commons URLs.
+- **Layer defaults**: markets, landmarks, museums, wall and wall pieces are on. Food (16k places, shown from close
+  zoom only, about 13% slower frames on swiftshader) and Divided Berlin are off.
+- **Shared engine edits** (minimal): `live/layers.ts` (7 layers, group "History"), `ui/labels.ts` (`add(key,
+  list)`), `live/pastmaps.ts`, `live/tours.ts` (https stop pictures), `ui/app.ts` (`p.kick`, `props.wiki`),
+  `main.ts` (one `new BerlinCity(...)`).
+- **Testing**: port 8798 was already taken by another workerd, so my wrangler ran on 8806. Overpass gave 504s
+  there (no memorials, food or weekly markets), so the browser tests ran through vite on 5253, proxying the
+  shared :8790 Worker and serving saved real 8806 payloads for berlin-wall (pieces/divided), wikidata-landmarks
+  (photos) and wikipedia-tours. Screenshots used default quality: `setQuality('high')` crashed Chromium (out of
+  memory while a bake was running).
+- **Open**:
+  - The market card's "Now" row follows real time while the 3D open state follows the light preview.
+  - The East Side Gallery comes through as "Hinterland wall, Friedrichshain" (an OSM naming issue in the server's
+    pieces).
+  - Far-out Wall towers read as grey plates at the 30 km view.
+  - Viewpoint stops have no "next stop" line.
+
+## Performance pass (Dec 2026)
+User report: "laggy, the smoothness is gone". Measured first, in headless Chromium with SwiftShader (CPU GL), 1440×900,
+DPR 1, all default layers. Absolute fps there is meaningless, so the harness counts what the GPU gets (draw calls,
+triangles per MapLibre style layer / deck layer, via wrapped WebGL), JS time per frame, long tasks and a CPU profile.
+Scripts (not committed): instrument.js / hooks.js / run.cjs in the session scratchpad.
+
+| view | before: tris / draws | after: tris / draws |
+|---|---|---|
+| z11 city, pitch 45 (static) | 5.14 M / 883 | **2.26 M / 834** (−56 %) |
+| z15.5 Mitte, pitch 60 (static) | 5.91 M / 704 | **2.83 M / 675** (−52 %)¹ |
+| z15.5 Mitte, pointer moving | 7.24 M / 740; `readPixels` ~4 s CPU per s | **3.20 M / 703**¹; `readPixels` ~1.3 s per s |
+
+¹ without the new landmarks3d layer (44k tris / 21 draws before): the harness hooks crash the renderer with it on.
+z13 could not be measured (renderer killed with the harness on, before and after; the app alone peaks at ~0.9 GB there).
+
+What changed (biggest first):
+- **Transit cars**: low-poly cab/mid meshes below z15 (96/48 tris vs ~408/~360) and the x-ray ghost always low-poly;
+  cars of vehicles outside the view (+15 %) are neither built nor drawn. Vehicles + ghosts at z15.5: ~2.1 M → ~0.2 M tris.
+- **Far skyline** (`building-far`): zoomed out it only draws footprints that can show: ≥ 4,000 m² below z11,
+  ≥ 2,000 m² z11–12, ≥ 600 m² z12–13, everything from z13; anything ≥ 25 m tall always. Footprint area is a new
+  `area` property from `farToGeoJSON`. z11: 2.36 M → 1.07 M tris. `setFarHiddenArea` composes with this filter.
+- **building-ao** line-join miter instead of round: 1.06 M → 0.30 M tris at z15.5, no visible difference.
+- **Hover picking** (map/hover.ts): deck picked on every pointer move (a synchronous GPU readback each frame); now
+  at most one hover pick per 90 ms and none while the map is moving. Clicks unchanged.
+- **Adaptive resolution** (map/quality.ts, after Living Boston's device tiers): start DPR capped at 2 and at a ~4.2 M
+  pixel budget; while frames take > 24 ms for 3 s, step down (2 → 1.75 → 1.5 → 1.25 → 1), back up after 20 s fast.
+  `?dpr=1.5` pins it. Debug: `window.__lbQuality`.
+- **Trees**: green all year (opaque summer crowns, shade varied per species/tree, conifers darker, night dimming to
+  ~0.64–0.68 instead of near-black; the see-through winter twigs used blending and drew more). Trunks only for the 4
+  nearest tiles, full meshes only near and ≥ z15.6, a 10-triangle crown for far tiles; picking only near.
+  Trees at z15.5: 563k / 19 draws → 444k / 13 (crowns + trunks).
+- **Traffic** off by default (its glow was 380–700k tris at z15.5, and it re-tessellated the hot list every frame:
+  fixed with a cached array). **Clouds** re-placed at most 10×/s while the camera moves. **Radar** frame rendering
+  in 8 ms slices (was 30 ms, a visible hitch).
+- **Layer toggles are remembered** (localStorage `lb-layers-v1`, only explicit switch clicks), so someone who turns
+  traffic back on keeps it.
+
+Still open: landmarks3d re-reads the whole far-skyline GeoJSON on every `sourcedata` and draws 21 layers (one per
+landmark); building-roof at night (390k tris); the satellites layer's 300 ms propagation spikes.

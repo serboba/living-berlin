@@ -16,7 +16,7 @@ export class Tours {
 
   async load() { try { const r = await cityFetch('/city/tours/tours.json', { priority: 'low' }); if (r.ok) this.tours = ((await r.json()) as { tours: Tour[] }).tours; } catch { /* a city without them */ } return this.tours.length > 0; }
   audio(t: Tour, i: number) { return t.stops[i]?.a ? `/city/tours/audio/${t.id}/${i}.mp3` : null; }
-  image(t: Tour, i: number) { return t.stops[i]?.i ? `/city/tours/img/${t.id}/${i}.jpg` : null; }
+  image(t: Tour, i: number) { const p = t.stops[i]?.i; return p ? (/^https:\/\//.test(p[0]) ? p[0] : `/city/tours/img/${t.id}/${i}.jpg`) : null; }
 
   /** Begin a tour, or end the one running with null. */
   start(id: string | null) {

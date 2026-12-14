@@ -2,7 +2,7 @@ import { CITY } from '../../../shared/city.ts';
 import type { CityEvent, Entity, EntityKind, EventKind } from '../../../shared/model.ts';
 
 /** What can be switched on and off. Anything not listed here still exists in search and the feed. */
-export interface Layer { id: string; name: string; group: 'Moving' | 'Harbor & sky' | 'Streets' | 'City life' | 'Nature' | 'Under the city' | 'World'; on: boolean; /** a baked overlay this layer shows, see overlays.ts */ overlay?: string; kinds?: EntityKind[]; events?: EventKind[]; icon: string; color: string; /** hide glyphs beyond this metres/pixel */ far: number; note?: string; sources?: RegExp; notSources?: RegExp }
+export interface Layer { id: string; name: string; group: 'Moving' | 'Harbor & sky' | 'Streets' | 'City life' | 'History' | 'Nature' | 'Under the city' | 'World'; on: boolean; /** a baked overlay this layer shows, see overlays.ts */ overlay?: string; kinds?: EntityKind[]; events?: EventKind[]; icon: string; color: string; /** hide glyphs beyond this metres/pixel */ far: number; note?: string; sources?: RegExp; notSources?: RegExp }
 export const LAYERS: Layer[] = [
   { id: 'rail', name: 'Subway & trolleys', group: 'Moving', on: true, kinds: ['subway', 'lightrail'], icon: 'train', color: '#c9574d', far: 99 },
   { id: 'commuter', name: 'Commuter rail & Amtrak', group: 'Moving', on: true, kinds: ['commuter', 'amtrak'], icon: 'train', color: '#80276C', far: 99 },
@@ -33,6 +33,14 @@ export const LAYERS: Layer[] = [
   { id: 'community', name: 'Neighborhood events & markets', group: 'City life', on: false, events: ['community', 'market', 'demonstration', 'news', 'other'], icon: 'flag', color: '#5f9a7a', far: 4, notSources: /osm/ },
   { id: 'venues', name: 'Venues', group: 'City life', on: true, kinds: ['venue'], icon: 'venue', color: '#8a6f5a', far: 1.5 },
   { id: 'art', name: 'Public art', group: 'City life', on: false, kinds: ['art'], icon: 'art', color: '#b88a4d', far: 3 },
+  // Living Berlin's city content (berlin/adapters/{markets,landmarks,wall,food}*.ts, drawn in 3D by berlin/city/): entities of kind "place", told apart by source
+  { id: 'markets', name: 'Christmas & weekly markets', group: 'City life', on: true, kinds: ['place'], icon: 'star', color: '#e2a93b', far: 1.2, sources: /^markets$/ },
+  { id: 'landmarks', name: 'Landmarks', group: 'City life', on: true, kinds: ['place'], icon: 'venue', color: '#a9825a', far: 2.6, sources: /^landmarks$/ },
+  { id: 'museums', name: 'Museums', group: 'City life', on: true, kinds: ['place'], icon: 'book', color: '#6f7fc4', far: 3.4, sources: /^museums$/ },
+  { id: 'food', name: 'Food & drink (close up)', group: 'City life', on: false, kinds: ['place'], icon: 'dot', color: '#e08a3c', far: 0.75, sources: /^food$/ },
+  { id: 'wall', name: 'Berlin Wall, where it stood', group: 'History', on: true, kinds: ['place'], icon: 'flag', color: '#d6408f', far: 2.2, sources: /^wall$/ },
+  { id: 'wallpieces', name: 'Berlin Wall, what survives', group: 'History', on: true, kinds: ['place'], icon: 'flag', color: '#8d8c86', far: 1.1, sources: /^wallpieces$/ },
+  { id: 'divided', name: 'Divided Berlin, 1945–1990', group: 'History', on: false, kinds: ['place'], icon: 'flag', color: '#5f8fd6', far: 40, sources: /^divided$/ },
   { id: '311', name: '311 requests', group: 'City life', on: false, events: ['311'], icon: 'dot', color: '#4f8fb8', far: 5 },
   { id: 'dev', name: 'Development & permits', group: 'City life', on: false, events: ['development', 'permit', 'business'], icon: 'crane', color: '#b8864d', far: 5 },
   { id: 'meetings', name: 'Public meetings', group: 'City life', on: false, events: ['public-meeting'], icon: 'gavel', color: '#6d6f7a', far: 8 },
