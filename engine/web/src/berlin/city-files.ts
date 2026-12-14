@@ -3,10 +3,13 @@
 // as it is, so the browser gets the gzip bytes and we inflate them here (DecompressionStream, off the main thread for
 // tiles since tile.worker.ts calls this too). If a host does set Content-Encoding, the bytes arrive inflated and pass through.
 //
-// Tiles stay at the site root (/city/*), not under the app's base (/3d/), so other apps and tools can share them.
-// VITE_CITY_BASE (build time) moves them to another origin, e.g. https://living-berlin.<account>.workers.dev/city/,
-// so tile requests skip a front door that bills per request (the pages.dev forwarder); /city/* sends CORS headers.
-const BASE = (import.meta.env?.VITE_CITY_BASE as string | undefined) || '/city/';
+// Tiles live at /city/* on the site (the engine is the root app since Dec 2026, the classic one at /classic/).
+// VITE_CITY_BASE (build time; production sets it in engine/web/.env.production) moves them to another origin, the
+// Worker's own https://living-berlin.<account>.workers.dev/city/, so tile requests skip the pages.dev front door, where
+// every request is a billed Pages Function invocation (100k/day); /city/* sends Access-Control-Allow-Origin: *.
+// A page on localhost keeps its own /city/, so a local build or `wrangler dev` tests the tiles it ships.
+const LOCAL = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const BASE = (!LOCAL && (import.meta.env?.VITE_CITY_BASE as string | undefined)) || '/city/';
 
 const GZ = (b: Uint8Array) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
 

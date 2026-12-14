@@ -979,3 +979,40 @@ What changed (biggest first):
 
 Still open: landmarks3d re-reads the whole far-skyline GeoJSON on every `sourcedata` and draws 21 layers (one per
 landmark); building-roof at night (390k tris); the satellites layer's 300 ms propagation spikes.
+
+## Engine is the root (Dec 2026)
+
+The Three.js engine is now the main site; the classic MapLibre app moved to /classic/.
+- **Layout of dist/**: engine at `/` (vite base `/`, outDir `dist/`, built first because it empties dist/), classic at
+  `/classic/` (base `/classic/`, outDir `dist/classic/`), transit index etc. at `/data/*`, baked city at `/city/*`,
+  `/api/*` from the Hub. Both apps use root-absolute `/api/` and `/data/` URLs, so nothing else changed for them.
+  `dist/_headers` now comes from `engine/web/static/_headers` (was `web/public/_headers`, which would land in
+  dist/classic/); `tools/fetch-city-tiles.mjs` appends the `/city/*` rule (cache a day, CORS `*`).
+- **Routing** (`cf/worker.ts`, `run_worker_first` in wrangler.jsonc): `/3d` and `/3d/*` 301 to `/` (query kept, the
+  `#camera` hash survives), `/classic` 301 to `/classic/`. Everything else is Workers Static Assets as before.
+  The Node server (`server/src/main.ts`) serves a folder's index.html, so /classic/ works there too.
+- **Tiles in the repo**: the bake (0a6d18ac1f, 9,856 files, ~259 MB, largest file 2.6 MB) is tracked in
+  `engine/cities/berlin/city/`. `fetch-city-tiles.mjs` looks in `CITY_TILES_DIR`, then that folder, then `data/city/`,
+  then the pinned release. The engine dev server reads the same folders. "Needs human (engine) 1" (publish the
+  release) is no longer needed for deploys. To ship a new bake, replace the folder and bump `tiles.json`.
+- **Request budget**: `engine/web/.env.production` sets `VITE_CITY_BASE=https://living-berlin.servetbbayraktar.workers.dev/city/`,
+  so a visit on living-berlin.pages.dev loads its ~100+ tiles from the Worker's workers.dev host (static assets, no
+  Pages Function invocation) instead of through the pages.dev forwarder (every request is a Function invocation,
+  100k/day). Plain GETs with no custom headers, so no preflight; `/city/*` sends `Access-Control-Allow-Origin: *`.
+  A page on localhost/127.0.0.1 ignores the base and uses its own `/city/`. Set `VITE_CITY_BASE=/city/` in the build
+  environment to turn it off (e.g. once a custom domain points at the Worker). The workers.dev subdomain must stay enabled.
+- **Classic map link**: About → Sources ends with "Prefer a flat map with every layer? Open the Classic map"
+  (`text.credits` in engine/cities/berlin/city.json; engine/web/src/ui/app.ts was not touched).
+- **Scripts**: `npm run build` = typecheck → typecheck:engine → engine build → classic build → stage-data →
+  fetch-city-tiles. `build:engine` (engine only; it empties dist/, so run `build:classic` after it) and the new
+  `build:classic`. Classic dev server now at http://localhost:5173/classic/, engine dev at http://localhost:5174/.
+- **Build command** in Cloudflare is unchanged: `npm run build-gtfs && npm run build-trees && npm run build`.
+- **Limits**: full dist/ = 10,437 files (Workers limit 20,000 on Free, 100,000 on Paid), largest 4.1 MiB
+  (`data/transit-index.json.gz`; limit 25 MiB).
+- **Tested** with `wrangler dev` + headless Chromium (SwiftShader, `sessionStorage lb.force=1` to skip the
+  no-GPU film): / boots the city in ~20 s, "1,572 moving · 22 sources live", no console errors; /classic/ shows 1,547
+  vehicles, bikes, radar, no failed requests; /3d/?foo=1#… lands on /?foo=1#…; with the page on a non-local host and
+  tiles served cross-origin from the workers.dev URL (routed to the local Worker with its real headers), 99 tile
+  requests went there, all with ACAO `*`, and the city loaded. tsc, typecheck:engine and vitest (193 tests) pass.
+- **Still mentions /3d/**: `.github/workflows/bake-city.yml` (release notes text, and it still creates a release +
+  pin PR rather than updating engine/cities/berlin/city/); left to the session that owns .github/.

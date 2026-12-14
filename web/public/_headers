@@ -1,5 +1,0 @@
-# Cloudflare Workers Static Assets headers
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
-/data/*
-  Cache-Control: public, max-age=3600, must-revalidate

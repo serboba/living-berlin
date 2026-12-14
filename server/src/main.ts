@@ -57,10 +57,12 @@ const MIME: Record<string, string> = {
 function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
   let file = path.normalize(path.join(DIST, decodeURIComponent(pathname)));
   if (!file.startsWith(DIST)) return res.writeHead(403).end();
+  // a folder serves its own index.html (/classic/), anything missing the engine at the root (single-page fallback)
+  if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
   if (!fs.existsSync(file)) return res.writeHead(404, { 'content-type': 'text/plain' }).end('web app not built: run npm run build');
   const ext = path.extname(file);
-  const immutable = pathname.startsWith('/assets/');
+  const immutable = pathname.startsWith('/assets/') || pathname.startsWith('/classic/assets/');
   const body = fs.readFileSync(file);
   const headers: http.OutgoingHttpHeaders = {
     'content-type': MIME[ext] ?? 'application/octet-stream',

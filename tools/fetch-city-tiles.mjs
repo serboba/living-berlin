@@ -1,12 +1,14 @@
-// Puts the baked 3D city into dist/city/ for the engine app at /3d/ (run by `npm run build:engine`, after the Vite builds).
+// Puts the baked 3D city into dist/city/ for the engine app at / (run by `npm run build:engine`, after the Vite builds).
 //
-// The tiles are too slow to bake in a deploy (~26 min of Python), so a bake is published once as a GitHub release asset
-// (tools/pack-city-tiles.mjs; .github/workflows/bake-city.yml) and pinned in engine/cities/berlin/tiles.json.
-//   1. data/city/ (gitignored) already holds a bake → use it (local development, or a newer bake not yet released).
-//   2. otherwise download the pinned release, check its sha256 and unpack it into data/city/.
-//   3. copy data/city/ → dist/city/.
-// Any failure only warns: the classic app at / still deploys, and /3d/ says the city files could not be loaded.
-// SKIP_CITY_TILES=1 skips the step; CITY_TILES_DIR points at another folder of baked tiles; DIST_DIR at another dist/.
+// The tiles are too slow to bake in a deploy (~26 min of Python). Where they come from, first match wins:
+//   1. CITY_TILES_DIR, if set (another folder of baked tiles).
+//   2. engine/cities/berlin/city/ (tracked in git: the production source, since this repo can't publish releases).
+//   3. data/city/ (gitignored: a local bake not yet committed).
+//   4. the GitHub release pinned in engine/cities/berlin/tiles.json (tools/pack-city-tiles.mjs; .github/workflows/
+//      bake-city.yml): download, check its sha256, unpack into data/city/.
+// Then copy the folder → dist/city/.
+// Any failure only warns: the classic app at /classic/ still deploys, and / says the city files could not be loaded.
+// SKIP_CITY_TILES=1 skips the step; DIST_DIR points at another dist/.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
@@ -18,8 +20,11 @@ const warn = (m) => { console.warn(`\n⚠  city tiles: ${m}\n   The classic app 
 if (process.env.SKIP_CITY_TILES === '1') warn('skipped (SKIP_CITY_TILES=1)');
 
 const pin = JSON.parse(readFileSync('engine/cities/berlin/tiles.json', 'utf8'));
-const dist = resolve(process.env.DIST_DIR || 'dist'), src = resolve(process.env.CITY_TILES_DIR || 'data/city'), dest = join(dist, 'city');
+const dist = resolve(process.env.DIST_DIR || 'dist'), dest = join(dist, 'city');
 const versionOf = (d) => { try { return JSON.parse(readFileSync(join(d, 'meta.json'), 'utf8')).v ?? null; } catch { return null; } };
+const candidates = process.env.CITY_TILES_DIR ? [resolve(process.env.CITY_TILES_DIR)] : [resolve('engine/cities/berlin/city'), resolve('data/city')];
+const found = candidates.find((d) => versionOf(d));
+const src = found ?? resolve('data/city'); // the release unpacks here
 const sha = (f) => new Promise((ok, no) => { const h = createHash('sha256'); createReadStream(f).on('data', (c) => h.update(c)).on('end', () => ok(h.digest('hex'))).on('error', no); });
 
 async function download(url, file) {
@@ -33,7 +38,7 @@ async function download(url, file) {
 
 try {
   let have = versionOf(src);
-  if (have && have !== pin.version) console.log(`city tiles: using the local bake in ${src} (${have}); the pinned release is ${pin.version}`);
+  if (have) console.log(`city tiles: using ${src} (${have})${have !== pin.version ? `; the pinned release is ${pin.version}` : ''}`);
   if (!have) {
     const cache = resolve('data', `city-tiles-${pin.version}.tar.gz`); mkdirSync(resolve('data'), { recursive: true });
     if (!existsSync(cache) || (await sha(cache)) !== pin.sha256) {
@@ -55,10 +60,11 @@ try {
   rmSync(dest, { recursive: true, force: true });
   cpSync(src, dest, { recursive: true });
 
-  // Cache the tiles for a day (the engine asks for them with ?v=<bake>, and meta.json with no-cache), the hashed engine
-  // bundle for a year. Workers Static Assets reads dist/_headers.
+  // Cache the tiles for a day (the engine asks for them with ?v=<bake>, and meta.json with no-cache), with CORS so a
+  // build with VITE_CITY_BASE on another origin can read them. Workers Static Assets reads dist/_headers (the rest of it
+  // comes from engine/web/static/_headers).
   const hf = join(dist, '_headers'), headers = existsSync(hf) ? readFileSync(hf, 'utf8') : '';
-  if (!headers.includes('/city/*')) appendFileSync(hf, `${headers && !headers.endsWith('\n') ? '\n' : ''}/city/*\n  Cache-Control: public, max-age=86400\n  Access-Control-Allow-Origin: *\n/3d/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
+  if (!/^\/city\/\*$/m.test(headers)) appendFileSync(hf, `${headers && !headers.endsWith('\n') ? '\n' : ''}/city/*\n  Cache-Control: public, max-age=86400\n  Access-Control-Allow-Origin: *\n`);
 
   let files = 0, biggest = 0;
   const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n), s = statSync(p); if (s.isDirectory()) walk(p); else { files++; biggest = Math.max(biggest, s.size); } } };

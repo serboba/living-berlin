@@ -1,0 +1,8 @@
+# Cloudflare Workers Static Assets headers (copied to dist/_headers by the engine build, which owns the site root).
+# tools/fetch-city-tiles.mjs appends the rule for the baked tiles (cache a day, CORS) when it stages them.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/classic/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/data/*
+  Cache-Control: public, max-age=3600, must-revalidate

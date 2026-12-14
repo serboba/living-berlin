@@ -5,8 +5,9 @@
   "scripts": {
     "dev": "npm run gen && concurrently -k -n server,web \"tsx watch server/src/main.ts\" \"vite --config web/vite.config.ts\"",
     "dev:server": "npm run gen && tsx watch server/src/main.ts",
-    "build": "npm run typecheck && vite build --config web/vite.config.ts && node tools/stage-data.mjs && npm run build:engine",
+    "build": "npm run typecheck && npm run typecheck:engine && vite build --config engine/web/vite.config.ts && vite build --config web/vite.config.ts && node tools/stage-data.mjs && node tools/fetch-city-tiles.mjs",
     "build:engine": "npm run typecheck:engine && vite build --config engine/web/vite.config.ts && node tools/fetch-city-tiles.mjs",
+    "build:classic": "vite build --config web/vite.config.ts && node tools/stage-data.mjs",
     "typecheck:engine": "tsc --noEmit -p engine/tsconfig.json",
     "dev:engine": "vite --config engine/web/vite.config.ts",
     "pack-city-tiles": "node tools/pack-city-tiles.mjs",
