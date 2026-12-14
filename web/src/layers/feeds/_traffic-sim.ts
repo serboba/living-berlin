@@ -1,4 +1,5 @@
-// Pure logic for the simulated traffic layer (traffic.ts): Berlin local time and the time-of-day density curve.
+// Pure logic for the traffic layer (traffic.ts): Berlin local time, the time-of-day density curve, the class-based
+// fallback simulation and the real-data model (DTVw volume × time of day / live speed).
 // No DOM / map imports, so it can be unit-tested in node (tests/traffic.test.ts).
 
 /** Wall-clock time in Berlin: fractional hour 0–24 and weekday (0 = Sunday … 6 = Saturday). */
@@ -102,4 +103,32 @@ export function speedMs(cls: RoadClass, density: number): number {
   const p = PROFILES[cls];
   const jam = cls === 'motorway' || cls === 'trunk' ? 0.3 : 0.45;
   return (p.kmh / 3.6) * (1 - jam * density * density);
+}
+
+// ---------- real-data model: volume (DTVw) × time of day, speed (live), density = flow / speed ----------
+
+/** Integral of the weekday curve over 24 h, in "peak hours": a weekday's traffic = DAY_PEAK_HOURS × the peak hour. */
+export const DAY_PEAK_HOURS = (() => {
+  let s = 0;
+  for (let m = 0; m < 24 * 60; m++) s += curve(WEEKDAY, (m + 0.5) / 60) / 60;
+  return s;
+})();
+
+/**
+ * Vehicles per hour in ONE direction on a road with the given DTVw (average Mon–Thu vehicles per 24 h, both
+ * directions) at a time-of-day density value (densityAt().value, 1 = weekday peak hour).
+ */
+export function flowPerHour(dtv: number, density: number): number {
+  return (dtv * density) / DAY_PEAK_HOURS / 2;
+}
+
+/** Jam density per lane (vehicles per km) — the upper bound of the density model. */
+export const JAM_PER_LANE_KM = 120;
+
+/**
+ * Cars per km in one direction from traffic-flow theory: density k = q / v (flow / speed), capped at jam density.
+ * The speed floor keeps a closed or crawling road from going to infinity.
+ */
+export function flowCarsPerKm(dtv: number, density: number, kmh: number, lanes: number): number {
+  return Math.min(lanes * JAM_PER_LANE_KM, flowPerHour(dtv, density) / Math.max(kmh, 6));
 }

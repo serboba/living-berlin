@@ -10,6 +10,7 @@ import _rivers from './rivers.ts';
 import _sharing from './sharing.ts';
 import _space from './space.ts';
 import _viz_roadworks from './viz-roadworks.ts';
+import _viz_traffic from './viz-traffic.ts';
 import _warnings from './warnings.ts';
 
 /** Default exports of every plug-in feed module, by file name. Each is a Connector or an array of them. */
@@ -24,5 +25,6 @@ export const FEED_MODULES: Record<string, Connector<any> | Connector<any>[]> = {
   'sharing.ts': _sharing,
   'space.ts': _space,
   'viz-roadworks.ts': _viz_roadworks,
+  'viz-traffic.ts': _viz_traffic,
   'warnings.ts': _warnings,
 };

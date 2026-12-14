@@ -1,26 +1,41 @@
-// Simulated car traffic. Live floating-car data is not available as open data in Berlin (CLAUDE.md §4.8), so this
-// layer is a SIMULATION and says so everywhere it is shown: cars drive on the real main roads (motorway, trunk,
-// primary, secondary and a few tertiary) taken from the base map's OpenFreeMap / OpenMapTiles vector tiles, with a
-// density that follows Berlin local time (near empty 01–05, peaks 07–09 and 16–19 on weekdays, lower at weekends;
-// see _traffic-sim.ts). At night every car carries warm headlights and red taillights, so streets read as rivers of
-// light; by day they are just small, muted cars, kept visually below public transport.
+// Street traffic: REAL road conditions where open data exists, simulated cars on top.
+//
+// Real data (server/src/feeds/viz-traffic.ts, shared/traffic.ts):
+//  - LIVE level of service per directed road section (VIZ Berlin "Verkehrslage", VMZ / HERE; ~18,400 sections,
+//    polled by our server every 3 min). Drawn as a glow along the road: free flow faint green, heavy yellow-green,
+//    slow amber, jam red, closed magenta. Tap a section for its live speed, free-flow speed and yearly volume.
+//  - Yearly volumes "Verkehrsmengen DTVw 2023" (Geoportal Berlin): average weekday vehicles per road link, matched
+//    to each section on the server. Used when the live feed is down as a static baseline glow.
+//
+// Cars are still a SIMULATION (no open floating-car or per-vehicle data exists, CLAUDE.md §4.8), but driven by the
+// real data where a road matches: cars per km = hourly flow / speed (traffic-flow theory, k = q / v), with the flow
+// from the road's DTVw × the Berlin time-of-day profile (_traffic-sim.ts) and the speed from the live section feed;
+// cars drive at the live speed. Roads without a match fall back to the class-based simulation. The HUD says
+// "Live" only while the live feed is fresh, and always calls the cars simulated.
+//
+// Cars drive on the real main roads (motorway, trunk, primary, secondary and a few tertiary) taken from the base
+// map's OpenFreeMap / OpenMapTiles vector tiles. At night every car carries warm headlights and red taillights, so
+// streets read as rivers of light; by day they are just small, muted cars, kept visually below public transport.
 //
 // Road extraction: map.querySourceFeatures on the base map's 'transportation' layer (debounced on move / tile load).
 // Each tile's lines are clipped to the tile's own bounds (tiles carry a buffer, so neighbours overlap), tiles whose
 // ancestor is also loaded are dropped (MapLibre shows parents while children load), and line ends are snapped into
-// a small graph so cars can continue onto the next way. Cars are placed by weighted sampling: road length × cars per
-// km for the class × time-of-day density × a falloff around the view centre, capped at MAX_CARS.
+// a small graph so cars can continue onto the next way. Each road piece is matched to the nearest live section per
+// direction (PolyIndex, ≤ 20 m, similar heading). Cars are placed by weighted sampling: road length × cars per km
+// per direction × a falloff around the view centre, capped at MAX_CARS.
 //
 // Performance: car state lives in plain objects (a few thousand), render attributes in typed arrays refilled in
-// place every frame and handed to deck.gl as binary attributes (same pattern as transit.ts). Not pickable.
-import type { Layer } from '@deck.gl/core';
-import { ScatterplotLayer } from '@deck.gl/layers';
+// place every frame and handed to deck.gl as binary attributes (same pattern as transit.ts). Cars are not pickable;
+// the section glow is.
+import type { Layer, PickingInfo } from '@deck.gl/core';
+import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { SimpleMeshLayer } from '@deck.gl/mesh-layers';
 import type maplibregl from 'maplibre-gl';
-import type { LayerController, LayerMeta } from '../../core/types.ts';
+import { getJSON, type LayerController, type LayerMeta, type Selection } from '../../core/types.ts';
 import { SRC } from '../../map/layers.ts';
 import { themeFor } from '../../map/style.ts';
-import { carsPerKm, densityAt, PROFILES, speedMs, type Density, type RoadClass } from './_traffic-sim.ts';
+import { carsPerKm, densityAt, flowCarsPerKm, PROFILES, speedMs, type Density, type RoadClass } from './_traffic-sim.ts';
+import { CATEGORY_LABEL, LOS_INFO, PolyIndex, decodePath, midOf, type Los, type TrafficLive, type TrafficNet } from '../../../../shared/traffic.ts';
 
 const ID = 'traffic';
 const MIN_ZOOM = 12.5;
@@ -83,6 +98,11 @@ interface Edge {
   oneway: -1 | 0 | 1;
   a: number; b: number; // node ids at the start / end
   fall: number; // 0–1 weight around the view centre
+  // real data (matched in matchEdges; -1 / 0 = no match)
+  sf: number; sb: number; // live section index for driving forward (a → b) / backward
+  dtv: number; // DTVw of the matched section (vehicles per weekday, both directions)
+  wf: number; wb: number; // cars per km forward / backward (current)
+  vf: number; vb: number; // speed m/s forward / backward (current)
 }
 interface Graph { edges: Edge[]; nodes: number[][]; /* node → incident edge ids */ cumW: Float64Array; totalW: number }
 const EMPTY: Graph = { edges: [], nodes: [], cumW: new Float64Array(0), totalW: 0 };
@@ -205,7 +225,7 @@ function buildGraph(map: maplibregl.Map, prev: Graph): Graph {
       seen.add(key);
       const mx = xy[Math.floor(n / 2) * 2], my = xy[Math.floor(n / 2) * 2 + 1];
       const d = Math.hypot((mx - cLon) * kLon, (my - cLat) * M_LAT) / R;
-      edges.push({ key, xy, cum, len: L, cls, oneway: ow, a, b, fall: 1 / (1 + d * d * d) });
+      edges.push({ key, xy, cum, len: L, cls, oneway: ow, a, b, fall: 1 / (1 + d * d * d), sf: -1, sb: -1, dtv: 0, wf: 0, wb: 0, vf: 1, vb: 1 });
     }
   }
   const nodes: number[][] = Array.from({ length: nodeXY.length / 2 }, () => []);
@@ -213,16 +233,108 @@ function buildGraph(map: maplibregl.Map, prev: Graph): Graph {
   return { edges, nodes, cumW: new Float64Array(edges.length), totalW: 0 };
 }
 
-/** Spawn weights at a density: length × cars/km × directions × falloff. Returns the expected car count. */
-function weigh(g: Graph, dens: number): number {
+// ---------- real data: network + live values ----------
+
+interface Net {
+  raw: TrafficNet;
+  idx: PolyIndex; // directed section geometry
+  draw: number[][][]; // section paths offset to the right of travel (both directions side by side)
+  mid: [number, number][];
+}
+interface Envelope<T> { updated: number | null; stale: boolean; error?: string | null; data: T | null }
+
+/** Live km/h for a section: null = no value (or no fresh live data), 0 = closed. */
+function liveKmh(live: TrafficLive | null, seg: number): number | null {
+  if (!live || seg < 0) return null;
+  const c = live.los.charCodeAt(seg);
+  if (c === 45 /* - */) return null;
+  if (c === 55 /* 7 */) return 0;
+  const v = live.v[seg];
+  return v >= 0 ? v : null;
+}
+
+/** Match results by edge key (edges keep their key while their tile stays loaded); reset when the network changes. */
+const matchCache = new WeakMap<Net, Map<string, [number, number]>>();
+
+/** Match every road piece to the nearest live section per direction (≤ 20 m, heading within ~45°). */
+function matchEdges(g: Graph, net: Net | null) {
+  let cache = net ? matchCache.get(net) : undefined;
+  if (net && !cache) { cache = new Map(); matchCache.set(net, cache); }
+  for (const e of g.edges) {
+    e.sf = e.sb = -1; e.dtv = 0;
+    if (!net || !cache) continue;
+    let hit = cache.get(e.key);
+    if (!hit) {
+      const m = midOf(e.xy);
+      hit = [
+        m && e.oneway !== -1 ? net.idx.nearest(m.lon, m.lat, m.dx, m.dy, 20, 0.7, true)?.i ?? -1 : -1,
+        m && e.oneway !== 1 ? net.idx.nearest(m.lon, m.lat, -m.dx, -m.dy, 20, 0.7, true)?.i ?? -1 : -1,
+      ];
+      if (cache.size > 200_000) cache.clear();
+      cache.set(e.key, hit);
+    }
+    [e.sf, e.sb] = hit;
+    e.dtv = Math.max(e.sf >= 0 ? net.raw.segs.dtv[e.sf] : 0, e.sb >= 0 ? net.raw.segs.dtv[e.sb] : 0);
+  }
+}
+
+/**
+ * Per-direction cars/km and speed for every edge, and spawn weights (length × cars/km × falloff).
+ * Matched roads: k = flow / speed from DTVw × time of day and the live speed; others: class-based simulation.
+ * Returns the expected car count.
+ */
+function weigh(g: Graph, dens: number, live: TrafficLive | null): number {
   let w = 0;
   g.edges.forEach((e, i) => {
-    w += (e.len / 1000) * carsPerKm(CLASSES[e.cls], dens) * (e.oneway ? 1 : 2) * e.fall;
+    const cls = CLASSES[e.cls];
+    const lanes = PROFILES[cls].lanes;
+    const simV = speedMs(cls, dens);
+    for (const dir of [1, -1] as const) {
+      let perKm = 0, v = simV;
+      if (dir === 1 ? e.oneway !== -1 : e.oneway !== 1) {
+        const kmh = liveKmh(live, dir === 1 ? e.sf : e.sb);
+        if (kmh === 0) { perKm = 0; v = 1.2; } // closed: no new cars; any car already there crawls through
+        else {
+          if (kmh !== null) v = Math.max(kmh, 5) / 3.6;
+          perKm = e.dtv > 0 ? flowCarsPerKm(e.dtv, dens, v * 3.6, lanes) : carsPerKm(cls, dens);
+        }
+      }
+      if (dir === 1) { e.wf = perKm; e.vf = v; } else { e.wb = perKm; e.vb = v; }
+    }
+    w += (e.len / 1000) * (e.wf + e.wb) * e.fall;
     g.cumW[i] = w;
   });
   g.totalW = w;
   return w;
 }
+
+/** A flat lon/lat polyline shifted `m` metres to the right of its direction (vertex normals averaged). */
+function offsetRight(p: Float64Array, m: number): number[][] {
+  const n = p.length / 2, out: number[][] = [];
+  const kx = mLonAt(p[1]);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+    let dx = (p[b * 2] - p[a * 2]) * kx, dy = (p[b * 2 + 1] - p[a * 2 + 1]) * M_LAT;
+    const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    out.push([p[i * 2] + (dy * m) / kx, p[i * 2 + 1] - (dx * m) / M_LAT]); // right of travel = (dy, -dx)
+  }
+  return out;
+}
+
+type RGB = [number, number, number];
+/** Glow colour, alpha (night / day) and width (m) per level of service. */
+const LOS_STYLE: Record<Los, { rgb: RGB; a: [number, number]; w: number }> = {
+  3: { rgb: [40, 214, 120], a: [95, 120], w: 8 },
+  2: { rgb: [196, 226, 52], a: [170, 185], w: 10 },
+  1: { rgb: [255, 160, 28], a: [190, 210], w: 12 },
+  0: { rgb: [255, 40, 46], a: [235, 240], w: 14 },
+  7: { rgb: [214, 50, 140], a: [200, 220], w: 10 },
+};
+const FROZEN_MS = 30 * 60_000;
+const BASE_RGB: RGB = [255, 214, 150]; // DTVw baseline (no live data)
+const hexOf = (c: number[]) => '#' + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+const COMPASS = ['northbound', 'north-east', 'eastbound', 'south-east', 'southbound', 'south-west', 'westbound', 'north-west'];
+const berlinTime = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
 
 // ---------- cars ----------
 
@@ -256,7 +368,22 @@ export default function createTrafficLayer(): LayerController {
   let densAt = 0;
   let target = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let buildMs = 0;
+  let buildMs = 0, matchMs = 0;
+  // real data
+  let net: Net | null = null;
+  let netEnv: Envelope<unknown> | null = null;
+  let netLoading = false, netTriedAt = 0;
+  let liveEnv: Envelope<TrafficLive> | null = null;
+  let liveRaw: TrafficLive | null = null; // last good values (aligned with `net` if live.net === net.builtAt)
+  let glow: number[] = []; // section indices drawn, free flow first so jams end up on top
+  let glowKey = '';
+  let selSeg = -1;
+  let dark = false, darkAt = 0;
+  /** Live values usable for colours and speeds: fresh and aligned with the loaded network. */
+  /** Upstream frozen: the server still fetches, but no section changed for FROZEN_MS (the feed has no timestamp). */
+  const frozen = () => !!liveRaw && liveRaw.at - liveRaw.changedAt > FROZEN_MS;
+  const liveNow = (): TrafficLive | null =>
+    net && liveRaw && liveEnv && !liveEnv.stale && liveRaw.net === net.raw.builtAt && !frozen() ? liveRaw : null;
 
   // render buffers (refilled in place every frame)
   let cap = 0;
@@ -296,7 +423,7 @@ export default function createTrafficLayer(): LayerController {
     const e = sampleEdge();
     if (e < 0) return null;
     const E = graph.edges[e];
-    const dir: 1 | -1 = E.oneway === 1 ? 1 : E.oneway === -1 ? -1 : Math.random() < 0.5 ? 1 : -1;
+    const dir: 1 | -1 = E.oneway === 1 ? 1 : E.oneway === -1 ? -1 : Math.random() * (E.wf + E.wb) < E.wf ? 1 : -1;
     const car = c ?? { e: 0, s: 0, dir: 1, seg: 0, lane: 0, paint: pickPaint(), next: -2, a: 0, out: false, yaw: 0, vf: 1 };
     car.a = 0; car.out = false; car.paint = c ? pickPaint() : car.paint;
     place(car, e, Math.random() * E.len, dir);
@@ -329,7 +456,8 @@ export default function createTrafficLayer(): LayerController {
       const fl = Math.hypot(fx, fy) || 1; fx /= fl; fy /= fl;
       const cos = hx * fx + hy * fy;
       if (cos < -0.5) continue; // no U-turns / hairpins
-      const w = PROFILES[CLASSES[F.cls]].perKm * (0.15 + Math.max(0, cos) ** 3 * 3) * (0.3 + 0.7 * F.fall);
+      const closed = (fwd ? F.vf : F.vb) < 2 && (fwd ? F.wf : F.wb) === 0; // live feed: section closed
+      const w = PROFILES[CLASSES[F.cls]].perKm * (0.15 + Math.max(0, cos) ** 3 * 3) * (0.3 + 0.7 * F.fall) * (closed ? 0.03 : 1);
       cand.push([j, w]); sum += w;
     }
     if (!cand.length) return -1;
@@ -357,6 +485,63 @@ export default function createTrafficLayer(): LayerController {
     return true;
   }
 
+  // ---------- real data: load the network once (daily on the server), poll live values ----------
+  async function loadNet() {
+    if (netLoading || Date.now() - netTriedAt < 60_000) return;
+    netLoading = true; netTriedAt = Date.now();
+    try {
+      const r = await getJSON<Envelope<TrafficNet>>('/api/feeds/viz-traffic-net');
+      netEnv = { updated: r.updated, stale: r.stale, error: r.error ?? null, data: null };
+      if (r.data && r.data.builtAt !== net?.raw.builtAt) {
+        const t0 = performance.now();
+        const paths = r.data.segs.path.map(decodePath);
+        const draw = paths.map((p) => offsetRight(p, 3.5));
+        const mid = paths.map((p) => { const m = midOf(p); return (m ? [m.lon, m.lat] : [p[0], p[1]]) as [number, number]; });
+        net = { raw: r.data, idx: new PolyIndex(paths), draw, mid };
+        glowKey = '';
+        selSeg = -1;
+        matchEdges(graph, net);
+        if (graph.edges.length) target = Math.min(MAX_CARS, Math.round(weigh(graph, dens.value, liveNow())));
+        console.log(`[traffic] network: ${paths.length} sections in ${Math.round(performance.now() - t0)} ms`);
+      }
+    } catch (e) {
+      netEnv = { updated: netEnv?.updated ?? null, stale: true, error: String(e instanceof Error ? e.message : e), data: null };
+    } finally { netLoading = false; }
+  }
+  async function pollLive() {
+    if (!ctrl.visible) return;
+    try {
+      const r = await getJSON<Envelope<TrafficLive>>('/api/feeds/viz-traffic');
+      liveEnv = { updated: r.updated, stale: r.stale, error: r.error ?? null, data: null };
+      if (r.data) liveRaw = r.data;
+    } catch (e) {
+      liveEnv = { updated: liveEnv?.updated ?? null, stale: true, error: String(e instanceof Error ? e.message : e), data: null };
+    }
+    if (!net || (liveRaw && liveRaw.net !== net.raw.builtAt)) await loadNet(); // first load, or the server rebuilt it
+    if (graph.edges.length) target = Math.min(MAX_CARS, Math.round(weigh(graph, dens.value, liveNow())));
+  }
+
+  /** Sections to draw, rebuilt when the live values change: with live data every section with a value (free flow
+   *  first, jams last = on top); without it the DTVw baseline (sections with a yearly volume, quiet → busy). */
+  function glowList(): number[] {
+    const live = liveNow();
+    const key = `${net?.raw.builtAt}|${live ? live.at : 'base'}`;
+    if (key === glowKey || !net) return glow;
+    glowKey = key;
+    const n = net.raw.segs.gid.length;
+    const ids: number[] = [];
+    if (live) {
+      const order = '3210'.split('');
+      for (const ch of [...order, '7']) for (let i = 0; i < n; i++) if (live.los[i] === ch) ids.push(i);
+    } else {
+      const d = net.raw.segs.dtv;
+      for (let i = 0; i < n; i++) if (d[i] > 0) ids.push(i);
+      ids.sort((a, b) => d[a] - d[b]);
+    }
+    glow = ids;
+    return glow;
+  }
+
   // ---------- rebuild on view / tile changes ----------
   function rebuild() {
     timer = null;
@@ -369,7 +554,10 @@ export default function createTrafficLayer(): LayerController {
     const byKey = new Map<string, number>();
     g.edges.forEach((e, i) => byKey.set(e.key, i));
     graph = g;
-    target = Math.min(MAX_CARS, Math.round(weigh(g, dens.value)));
+    const tm = performance.now();
+    matchEdges(g, net);
+    matchMs = performance.now() - tm;
+    target = Math.min(MAX_CARS, Math.round(weigh(g, dens.value, liveNow())));
     for (let i = cars.length - 1; i >= 0; i--) {
       const c = cars[i];
       const j = old.edges[c.e] ? byKey.get(old.edges[c.e].key) : undefined;
@@ -390,7 +578,7 @@ export default function createTrafficLayer(): LayerController {
     lastT = now;
     if (now - densAt > 5000 || now < densAt) {
       dens = densityAt(now); densAt = now;
-      if (graph.edges.length) target = Math.min(MAX_CARS, Math.round(weigh(graph, dens.value)));
+      if (graph.edges.length) target = Math.min(MAX_CARS, Math.round(weigh(graph, dens.value, liveNow())));
     }
     if (!graph.edges.length) { target = 0; }
     // population: ramp towards the target (all at once on first fill)
@@ -421,7 +609,7 @@ export default function createTrafficLayer(): LayerController {
       }
       let E = graph.edges[c.e];
       if (!E) { cars[i] = cars[cars.length - 1]; cars.pop(); continue; }
-      const v = speedMs(CLASSES[E.cls], dens.value) * c.vf;
+      const v = (c.dir === 1 ? E.vf : E.vb) * c.vf;
       c.s += c.dir * v * dt;
       if (c.next === -2) c.next = pickNext(c);
       // end of edge
@@ -488,15 +676,67 @@ export default function createTrafficLayer(): LayerController {
 
   const ADDITIVE = { depthWriteEnabled: false, blend: true, blendColorOperation: 'add', blendColorSrcFactor: 'src-alpha', blendColorDstFactor: 'one', blendAlphaOperation: 'add', blendAlphaSrcFactor: 'one', blendAlphaDstFactor: 'one-minus-src-alpha' } as const;
 
+  const NO_DEPTH_WRITE = { depthWriteEnabled: false } as const;
+
+  /** The section glow: live level of service, or the DTVw baseline when the live feed is down. */
+  function glowLayers(now: number, zoom: number): Layer[] {
+    if (!net || zoom < 9.5) return [];
+    if (now - darkAt > 5000 || now < darkAt) { dark = themeFor(new Date(now)).isDark; darkAt = now; }
+    const live = liveNow();
+    const ids = glowList();
+    const N = net;
+    const out: Layer[] = [];
+    const zf = Math.min(1, Math.max(0, (zoom - 9.5) / 2)); // fade in from z9.5
+    const blend = (dark ? ADDITIVE : NO_DEPTH_WRITE) as any;
+    if (live) {
+      const st = (i: number) => LOS_STYLE[(+live.los[i]) as Los] ?? LOS_STYLE[3];
+      out.push(new PathLayer<number>({
+        id: 'traffic-los', data: ids,
+        getPath: (i) => N.draw[i] as any,
+        getColor: (i) => { const x = st(i); return [...x.rgb, x.a[dark ? 0 : 1]] as [number, number, number, number]; },
+        getWidth: (i) => st(i).w, widthUnits: 'meters', widthMinPixels: 1.6, widthMaxPixels: 9,
+        capRounded: true, jointRounded: true, opacity: 0.85 * zf,
+        pickable: true, parameters: blend,
+        updateTriggers: { getColor: [live.at, dark], getWidth: live.at },
+      }));
+      // bright core on slow / jammed / closed sections, so trouble reads from far away
+      const hot = ids.filter((i) => live.los[i] !== '3' && live.los[i] !== '2');
+      if (hot.length) out.push(new PathLayer<number>({
+        id: 'traffic-los-core', data: hot,
+        getPath: (i) => N.draw[i] as any,
+        getColor: (i) => { const c = st(i).rgb; return [Math.min(255, c[0] + 40), Math.min(255, c[1] + 60), Math.min(255, c[2] + 60), 255] as [number, number, number, number]; },
+        getWidth: 2.5, widthUnits: 'meters', widthMinPixels: 1, widthMaxPixels: 3,
+        capRounded: true, opacity: (0.6 + 0.3 * (0.5 + 0.5 * Math.sin(now / 700))) * zf,
+        pickable: true, parameters: blend,
+        updateTriggers: { getColor: live.at },
+      }));
+    } else {
+      const d = N.raw.segs.dtv;
+      out.push(new PathLayer<number>({
+        id: 'traffic-dtv', data: ids,
+        getPath: (i) => N.draw[i] as any,
+        getColor: (i) => [...BASE_RGB, Math.round(30 + 150 * Math.min(1, d[i] / 60_000))] as [number, number, number, number],
+        getWidth: (i) => 4 + 10 * Math.min(1, d[i] / 60_000), widthUnits: 'meters', widthMinPixels: 1, widthMaxPixels: 8,
+        capRounded: true, opacity: 0.8 * zf, pickable: true, parameters: blend,
+      }));
+    }
+    if (selSeg >= 0 && N.draw[selSeg]) out.push(new PathLayer<number>({
+      id: 'traffic-los-selected', data: [selSeg],
+      getPath: (i) => N.draw[i] as any, getColor: [255, 255, 255, 235],
+      getWidth: 6, widthUnits: 'meters', widthMinPixels: 3, widthMaxPixels: 10, capRounded: true, parameters: NO_DEPTH_WRITE,
+    }));
+    return out;
+  }
+
   function layers(now: number): Layer[] {
     if (!map) return [];
     const zoom = map.getZoom();
-    if (zoom < MIN_ZOOM) { lastT = now; nShown = 0; return []; }
+    const out: Layer[] = glowLayers(now, zoom);
+    if (zoom < MIN_ZOOM) { lastT = now; nShown = 0; return out; }
     const { k, night } = step(now, zoom);
     const n = nShown;
-    if (!n) return [];
+    if (!n) return out;
     const fade = Math.min(1, (zoom - MIN_ZOOM) / 0.5);
-    const out: Layer[] = [];
     out.push(new SimpleMeshLayer({
       id: 'traffic-cars', mesh: CAR_MESH as any,
       data: { length: n, attributes: {
@@ -527,7 +767,7 @@ export default function createTrafficLayer(): LayerController {
 
   const ctrl: LayerController = {
     id: ID,
-    label: 'Traffic (simulated)',
+    label: 'Traffic',
     color: '#c8b89a',
     group: 'Move',
     visible: true,
@@ -536,31 +776,131 @@ export default function createTrafficLayer(): LayerController {
       m.on('moveend', () => schedule(350));
       m.on('sourcedata', (e: maplibregl.MapSourceDataEvent) => { if (e.sourceId === SRC && e.tile) schedule(900); });
       schedule(300);
-      (globalThis as { __traffic?: unknown }).__traffic = { stats: () => ({ cars: cars.length, shown: nShown, target, edges: graph.edges.length, buildMs: Math.round(buildMs), density: dens }) };
+      // the network (~400 kB) after first paint; live values every minute (server polls upstream every 3 min)
+      setTimeout(() => void pollLive(), 2500);
+      setInterval(() => void pollLive(), 60_000);
+      (globalThis as { __traffic?: unknown }).__traffic = {
+        stats: () => {
+          const live = liveNow();
+          const matched = graph.edges.filter((e) => e.sf >= 0 || e.sb >= 0).length;
+          return {
+            cars: cars.length, shown: nShown, target, edges: graph.edges.length, matchedEdges: matched,
+            withVolume: graph.edges.filter((e) => e.dtv > 0).length, buildMs: Math.round(buildMs), matchMs: Math.round(matchMs), density: dens,
+            sections: net?.raw.segs.gid.length ?? 0, live: !!live, liveAt: live?.at ?? null, changedAt: live?.changedAt ?? null,
+            counts: live?.counts ?? null, liveError: liveEnv?.error ?? null,
+          };
+        },
+        /** Debug: [lon, lat] of the section with this LOS char ('0'–'3', '7') nearest the view centre. */
+        nearest: (ch: string) => {
+          const live = liveNow();
+          if (!live || !net || !map) return null;
+          const c = map.getCenter();
+          let best: [number, number] | null = null, bd = Infinity;
+          for (let i = 0; i < net.mid.length; i++) {
+            if (live.los[i] !== ch) continue;
+            const d = Math.hypot(net.mid[i][0] - c.lng, (net.mid[i][1] - c.lat) * 1.6);
+            if (d < bd) { bd = d; best = net.mid[i]; }
+          }
+          return best;
+        },
+      };
     },
     onStyleLoad() { schedule(900); },
     setVisible(v) {
       ctrl.visible = v;
-      if (v) schedule(100);
+      if (v) { schedule(100); void pollLive(); }
       else { cars.length = 0; nShown = 0; }
     },
     deckLayers(nowMs) { return ctrl.visible ? layers(nowMs) : []; },
     meta(): LayerMeta {
       const zoomedOut = (map?.getZoom() ?? 0) < MIN_ZOOM;
+      const live = liveNow();
+      const cars = zoomedOut ? 0 : nShown;
+      const carNote = zoomedOut ? ' · zoom in to see cars' : '';
+      const common = [
+        { color: '#c4c7cb', label: 'Cars are simulated (no open per-vehicle data): count from yearly volumes × time of day, speed from the live feed' },
+        { color: '#ffecc4', label: 'Headlights / taillights at night' },
+        { color: '#6f7680', label: 'Roads © OpenStreetMap contributors, OpenFreeMap' },
+      ];
+      if (live && net) {
+        const c = live.counts;
+        const st = (l: Los) => hexOf(LOS_STYLE[l].rgb);
+        return {
+          updated: liveEnv?.updated ?? live.at,
+          stale: false,
+          error: null,
+          simulated: false,
+          summary: `Live (${(net.raw.segs.gid.length - c.none).toLocaleString('en')} road sections) + simulated cars${carNote}`,
+          stats: { 'Jam / slow': c.jam + c.slow, Heavy: c.heavy, Closed: c.closed, 'Simulated cars': cars },
+          legend: [
+            { color: st(3), label: `${LOS_INFO[3].label} (live)`, count: c.free },
+            { color: st(2), label: `${LOS_INFO[2].label} (live)`, count: c.heavy },
+            { color: st(1), label: `${LOS_INFO[1].label} (live)`, count: c.slow },
+            { color: st(0), label: `${LOS_INFO[0].label} (live)`, count: c.jam },
+            { color: st(7), label: `${LOS_INFO[7].label} (live)`, count: c.closed },
+            { color: '#8a8f96', label: `Updated ${berlinTime(live.changedAt)} · VIZ Berlin (VMZ / HERE)` },
+            ...common,
+          ],
+        };
+      }
+      const base = net ? ` · ${net.raw.dtvYear} volumes` : '';
       return {
         updated: builtAt,
         stale: false,
+        error: liveEnv?.error ?? (frozen() ? 'Live feed frozen: no value changed for over 30 min' : null),
         simulated: true,
-        summary: `Simulated · ${dens.phrase}${zoomedOut ? ' · zoom in to see cars' : ''}`,
-        stats: { Traffic: dens.phrase, 'Simulated cars': zoomedOut ? 0 : nShown, Density: `${Math.round(dens.value * 100)}%` },
+        summary: `Simulated · ${dens.phrase}${base}${carNote}`,
+        stats: { Traffic: dens.phrase, 'Simulated cars': cars, Density: `${Math.round(dens.value * 100)}%` },
         legend: [
-          { color: '#c4c7cb', label: 'Simulated cars on main roads (not live data)' },
-          { color: '#ffecc4', label: 'Headlights at night' },
-          { color: '#ff2a20', label: 'Taillights at night' },
+          ...(net ? [{ color: hexOf(BASE_RGB), label: `Live feed unavailable: glow = average weekday volume ${net.raw.dtvYear} (Geoportal Berlin)` }] : []),
           { color: '#8a8f96', label: 'Density by Berlin time of day: quiet 1–5 h, peaks 7–9 h and 16–19 h' },
-          { color: '#6f7680', label: 'Roads © OpenStreetMap contributors, OpenFreeMap' },
+          ...common,
         ],
       };
+    },
+    select(info: PickingInfo): Selection | null {
+      const id = info.layer?.id ?? '';
+      if (!id.startsWith('traffic-') || typeof info.object !== 'number' || !net) return null;
+      const i = info.object;
+      const N = net, raw = N.raw.segs;
+      const live = liveNow();
+      const name = raw.name[i] >= 0 ? N.raw.names[raw.name[i]] : CATEGORY_LABEL[raw.cat[i]] ?? 'Road';
+      const m = midOf(decodePath(raw.path[i]));
+      const heading = m ? COMPASS[Math.round(((Math.atan2(m.dx, m.dy) * 180) / Math.PI + 360) / 45) % 8] : null;
+      const fields: [string, string][] = [];
+      let subtitle = '', color = hexOf(BASE_RGB);
+      const ch = live?.los[i];
+      if (live && ch && ch !== '-') {
+        const l = +ch as Los;
+        color = hexOf(LOS_STYLE[l].rgb);
+        const v = live.v[i];
+        subtitle = `${LOS_INFO[l].label} · live`;
+        fields.push(['Traffic', `${LOS_INFO[l].label} (${LOS_INFO[l].de})`]);
+        if (l !== 7 && v >= 0) fields.push(['Speed', `${v} km/h${raw.ff[i] ? ` · free flow ${raw.ff[i]} km/h` : ''}`]);
+        // the feed carries no timestamp: this is when our server last saw any value change (polled every 3 min)
+        fields.push(['Live as of', `${berlinTime(live.changedAt)} (VIZ feed, ~3 min)`]);
+      } else {
+        subtitle = live ? 'No live value for this section' : 'Live feed unavailable';
+      }
+      if (raw.dtv[i] > 0) fields.push(['Yearly average', `${raw.dtv[i].toLocaleString('en')} vehicles per weekday (both directions, DTVw ${N.raw.dtvYear})`]);
+      if (heading) fields.push(['Direction', heading]);
+      fields.push(['Road', CATEGORY_LABEL[raw.cat[i]] ?? 'Road']);
+      fields.push(['Cars on the map', 'simulated from volume × time of day, at the live speed']);
+      fields.push(['Source', `Verkehrslage: VIZ Berlin (VMZ / HERE)${raw.dtv[i] > 0 ? `; volume: Geoportal Berlin DTVw ${N.raw.dtvYear} (dl-de/zero-2.0)` : ''}`]);
+      const gid = raw.gid[i];
+      return {
+        kind: 'other',
+        key: `traffic:${gid}`,
+        title: name,
+        subtitle,
+        color,
+        fields,
+        position: () => (net === N ? N.mid[i] : null),
+      };
+    },
+    setSelected(key) {
+      selSeg = -1;
+      if (key?.startsWith('traffic:') && net) selSeg = net.raw.segs.gid.indexOf(+key.slice(8));
     },
   };
   return ctrl;
