@@ -1,8 +1,10 @@
 // Aircraft around Berlin (adsb.lol, ODbL 1.0), served by server/src/feeds/adsb-aircraft.ts at /api/feeds/adsb-aircraft.
 //
-// The server polls adsb.lol every 180 s without an API key (15 s with one). Between polls each plane is
-// dead-reckoned here from its last fix (track + ground speed, vertical rate for up to 90 s), for at most 4 min;
-// after that it fades out. On a new poll the drawn plane glides to the fresh position.
+// The server polls adsb.lol every 180 s without an API key (15 s with one). The drawn plane never snaps: each frame
+// it flies on with its own speed and is pulled toward where the last fix says it is now (fix + velocity × age, the
+// age capped at 25 s with a fast feed, or one poll interval + 15 s with the keyless 3-min feed), with an exponential
+// pull 1 − e^(−1.6·dt) — the motion model of Living Boston's web/src/live/fleet.ts (MIT, © 2026 Living Boston
+// contributors). Once the extrapolation cap is reached the plane settles on its target; after FADE_* it fades out.
 //
 // Drawing: a small procedural 3D plane at its real height (GNSS altitude above ground, ft → m), heading-aligned and
 // pitched by its climb rate; navigation lights (red port, green starboard, white strobe, red beacon); a fading
@@ -31,11 +33,13 @@ type RGBA = [number, number, number, number];
 
 const URL_ = '/api/feeds/adsb-aircraft';
 const CLIENT_POLL_MS = 15_000; // cheap: our own server's cache, not adsb.lol
-const MAX_EXTRAP_S = 240; // dead-reckoning cap
+const EXTRAP_S = 25; // extrapolate a fix at most this far ahead (fast, keyed feed)…
+const MAX_EXTRAP_S = 195; // …or, when fixes are minutes apart, at most one poll interval + 15 s (and never more than this)
+const PULL = 1.6; // per second: exponential pull of the drawn plane toward its extrapolated target
+const SNAP_M = 6000; // farther than this from the target (or invisible): jump instead of easing
 const FADE_FROM_S = 200; // start fading a plane whose last fix is older than this…
 const FADE_TO_S = 280; // …gone at this age
 const VRATE_MAX_S = 90; // apply the vertical rate for at most this long
-const GLIDE_S = 2.5; // glide from the drawn to the fresh position after a poll
 const KT = 0.514444; // knots → m/s
 const FT = 0.3048;
 /** Ground level in Berlin on the WGS84 ellipsoid (≈ 40 m elevation + ≈ 40 m geoid). ADS-B GNSS altitude is ellipsoidal. */
@@ -146,7 +150,7 @@ interface Plane {
   len: number;
   band: number;
   born: number; // client ms
-  glideFrom: [number, number, number] | null; glideT: number;
+  init: boolean; // drawn state placed (first frame after the plane appeared)
   // drawn state
   x: number; y: number; z: number; yaw: number; pitch: number; alpha: number; scale: number;
   altFt: number | null; // extrapolated pressure altitude (or GNSS if no baro), for labels
@@ -195,12 +199,9 @@ export default function createAircraftLayer(): LayerController {
       const hM = heightM(a);
       if (p) {
         if (p.a.t === a.t) { p.a = a; continue; } // same fix
-        const far = Math.hypot((p.x - a.lon) * KX, (p.y - a.lat) * KY) > 6000;
-        p.glideFrom = far || p.alpha < 0.05 ? null : [p.x, p.y, p.z];
-        p.glideT = nowC;
-        Object.assign(p, { a, hM, len: lengthOf(a), band: bandOf(hM, a.ground) });
+        Object.assign(p, { a, hM, len: lengthOf(a), band: bandOf(hM, a.ground) }); // advance() eases toward it
       } else {
-        planes.set(a.hex, { a, hM, len: lengthOf(a), band: bandOf(hM, a.ground), born: nowC, glideFrom: null, glideT: 0, x: a.lon, y: a.lat, z: hM, yaw: 0, pitch: 0, alpha: 0, scale: 1, altFt: null });
+        planes.set(a.hex, { a, hM, len: lengthOf(a), band: bandOf(hM, a.ground), born: nowC, init: false, x: a.lon, y: a.lat, z: hM, yaw: 0, pitch: 0, alpha: 0, scale: 1, altFt: null });
       }
     }
     for (const [k, p] of planes) if (!seen.has(k) && (nowC + clockOffset - p.a.t) / 1000 > FADE_TO_S) planes.delete(k);
@@ -208,30 +209,38 @@ export default function createAircraftLayer(): LayerController {
     tracksKey = '';
   }
 
-  /** Dead-reckoned state of a plane at server time `t` (ms). */
-  function advance(p: Plane, t: number, nowC: number) {
+  /** How far ahead (s) a fix may be extrapolated: 25 s with a fast feed, one poll interval + 15 s with a slow one. */
+  const extrapCap = () => Math.min(MAX_EXTRAP_S, Math.max(EXTRAP_S, (api?.data?.intervalMs ?? 0) / 1000 + 15));
+
+  /** Move the drawn plane by `dt` seconds toward where its last fix puts it at server time `t` (ms). */
+  function advance(p: Plane, t: number, nowC: number, dt: number) {
     const a = p.a;
     const age = (t - a.t) / 1000;
-    const dt = Math.max(0, Math.min(age, MAX_EXTRAP_S));
+    const cap = extrapCap();
+    const ea = Math.max(0, Math.min(age, cap));
     const trk = a.track ?? a.heading ?? 0;
     const gs = (a.gs ?? 0) * KT;
     const moving = gs > 0.5;
-    const d = moving ? gs * dt : 0;
     const r = (trk * Math.PI) / 180;
-    let x = a.lon + (d * Math.sin(r)) / KX;
-    let y = a.lat + (d * Math.cos(r)) / KY;
-    const climbFt = ((a.vrate ?? 0) / 60) * Math.min(dt, VRATE_MAX_S);
-    let z = a.ground ? 0 : Math.max(20, p.hM + climbFt * FT);
+    const vx = moving ? (gs * Math.sin(r)) / KX : 0, vy = moving ? (gs * Math.cos(r)) / KY : 0; // degrees per second
+    const tx = a.lon + vx * ea, ty = a.lat + vy * ea;
+    const climbFt = ((a.vrate ?? 0) / 60) * Math.min(ea, VRATE_MAX_S);
+    const tz = a.ground ? 0 : Math.max(20, p.hM + climbFt * FT);
     const alt0 = a.altBaro ?? a.altGeom;
     p.altFt = a.ground || alt0 === null ? null : Math.max(0, alt0 + climbFt);
-    if (p.glideFrom) {
-      const g = 1 - smooth((nowC - p.glideT) / (GLIDE_S * 1000));
-      if (g <= 0) p.glideFrom = null;
-      else { x += (p.glideFrom[0] - x) * g; y += (p.glideFrom[1] - y) * g; z += (p.glideFrom[2] - z) * g; }
+    const yaw = a.ground && !moving ? a.heading ?? trk : trk;
+    if (!p.init || p.alpha < 0.02 || Math.hypot((tx - p.x) * KX, (ty - p.y) * KY) > SNAP_M) {
+      p.init = true; p.x = tx; p.y = ty; p.z = tz; p.yaw = yaw;
+    } else {
+      // fly on at the reported speed while the target still moves, and ease toward the target
+      if (age < cap) { p.x += vx * dt; p.y += vy * dt; }
+      const e = 1 - Math.exp(-dt * PULL);
+      p.x += (tx - p.x) * e; p.y += (ty - p.y) * e;
+      p.z += (tz - p.z) * (1 - Math.exp(-dt * 1.2));
+      const dh = ((((yaw - p.yaw) % 360) + 540) % 360) - 180;
+      p.yaw = (p.yaw + dh * (1 - Math.exp(-dt * 2)) + 360) % 360;
     }
-    const climb = !a.ground && moving && a.vrate ? Math.atan2((a.vrate * FT) / 60, gs) : 0;
-    p.x = x; p.y = y; p.z = z;
-    p.yaw = a.ground && !moving ? a.heading ?? trk : trk;
+    const climb = !a.ground && moving && a.vrate && age < cap ? Math.atan2((a.vrate * FT) / 60, gs) : 0;
     p.pitch = Math.max(-0.17, Math.min(0.2, climb));
     p.alpha = (1 - smooth((age - FADE_FROM_S) / (FADE_TO_S - FADE_FROM_S))) * smooth((nowC - p.born) / 800);
   }
@@ -261,8 +270,12 @@ export default function createAircraftLayer(): LayerController {
     }
   }
 
+  let lastFrame = 0;
   function frameLayers(nowMs: number): Layer[] {
     const t = nowMs + clockOffset;
+    // frame step for the easing; a long gap (tab hidden, layer off) is capped and the pull catches up
+    const frameDt = lastFrame ? Math.max(0, Math.min(0.5, (nowMs - lastFrame) / 1000)) : 0;
+    lastFrame = nowMs;
     const zoom = map?.getZoom() ?? 12;
     const lat = map?.getCenter().lat ?? 52.52;
     const mpp = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);
@@ -280,7 +293,7 @@ export default function createAircraftLayer(): LayerController {
     const beaconOn = (k: number) => ((nowMs + k * 211) % 1100) / 1100 < 0.12;
     for (let i = 0; i < n; i++) {
       const p = list[i];
-      advance(p, t, nowMs);
+      advance(p, t, nowMs, frameDt);
       const a = p.a;
       const sel = a.hex === selected;
       const minPx = a.ground ? 9 : sel ? 34 : 26;
@@ -423,6 +436,8 @@ export default function createAircraftLayer(): LayerController {
         return [a.type ?? 'Aircraft', a.reg, a.ground ? 'on the ground' : `${fmt(Math.round((a.altBaro ?? a.altGeom ?? 0) / 100) * 100)} ft`].filter(Boolean).join(' · ');
       },
       color: hex(BANDS[p0.band].rgb),
+      basis: 'observed', // ADS-B: the aircraft broadcasts its own GNSS position
+      get asOf() { return (get() ?? p0).a.t - clockOffset; },
       get fields() {
         const p = get() ?? p0;
         const a = p.a;
@@ -444,7 +459,7 @@ export default function createAircraftLayer(): LayerController {
         if (hd !== null) rows.push([a.track !== null ? 'Track' : 'Heading', `${fmt(hd)}° ${compass(hd)}`]);
         if (a.squawk) rows.push(['Squawk', a.squawk]);
         rows.push(['Data age', `${ago(age)} since the last fix from the receiver network`]);
-        rows.push(['Position', age < 5 ? 'as received' : age > MAX_EXTRAP_S ? 'too old, fading out' : `extrapolated from the last fix (${ago(age)} ago)`]);
+        rows.push(['Position', age < 5 ? 'as received' : age > FADE_FROM_S ? 'too old, fading out' : age > extrapCap() ? `held at the last estimate (fix ${ago(age)} old)` : `extrapolated from the last fix (${ago(age)} ago)`]);
         rows.push(['Source', 'adsb.lol (ODbL 1.0)']);
         return rows;
       },
@@ -495,6 +510,8 @@ export default function createAircraftLayer(): LayerController {
       return p ? selection(p.a.hex) : null;
     },
     setSelected(key) { selected = key && planes.has(key) ? key : null; tracksKey = ''; },
+    /** The info card for a plane by its ICAO hex (ambient mode, search). */
+    selectionFor(key) { return planes.has(key) ? selection(key) : null; },
   };
   void timer;
   return ctrl;

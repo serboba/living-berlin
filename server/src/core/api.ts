@@ -29,6 +29,15 @@ export const STATIC_CREDITS = [
   'Base map: © OpenStreetMap contributors, OpenFreeMap, OpenMapTiles',
   'Traffic cars: simulated (no open per-vehicle data), placed by DTVw volumes × time of day and moving at the live VIZ speeds; roads © OpenStreetMap contributors',
   'Trees: Baumbestand Berlin, Geoportal Berlin (gdi.berlin.de), Datenlizenz Deutschland – Zero – 2.0',
+  '3D buildings (Mitte pilot): 3D-Gebäudemodelle LoD2, Senatsverwaltung für Stadtentwicklung, Bauen und Wohnen Berlin (gdi.berlin.de), Datenlizenz Deutschland – Zero – 2.0',
+  'Live vehicle movements: BVG / VBB HAFAS via transport.rest (v6.bvg.transport.rest, derhuerst)',
+  'Viewpoint opening hours: © OpenStreetMap contributors (ODbL), indicative only',
+  'Berlin Wall memorials: © OpenStreetMap contributors (ODbL), via Overpass API; descriptions: Wikipedia (CC BY-SA 4.0)',
+  'Berlin sectors 1945–1990: merged from Geoportal Berlin ALKIS Ortsteile (gdi.berlin.de, dl-de/zero-2.0); sector history: Wikipedia (CC BY-SA 4.0)',
+  'Border crossings 1961–1989: positions Wikidata (CC0) and OpenStreetMap (ODbL); facts: Wikipedia “Berlin border crossings” (CC BY-SA 4.0)',
+  'Surviving Wall pieces: © OpenStreetMap contributors (ODbL), via Overpass API; photos: Wikimedia Commons (author and licence on each photo)',
+  'Landmark photos: Wikimedia Commons (main image from Wikidata); each photo shows its author and licence (CC0, public domain, CC BY, CC BY-SA or Free Art License) and links its file page',
+  'Aerial photos 1953: Geoportal Berlin / Senatsverwaltung für Stadtentwicklung, Bauen und Wohnen, “Luftbilder 1953, Maßstab 1:22 000” (dl-de/zero-2.0)',
   'Concept: inspired by Living DC (asbadatala) and Living Boston (Philip Anderson)',
 ];
 
@@ -69,7 +78,7 @@ export function handleApi(pathname: string, ctx: ApiContext): ApiResponse {
   const { states, transit } = ctx;
   if (pathname === '/api/status') {
     const st = [...states.values()];
-    return json(200, { connectors: statusOf(st), transit, credits: [...st.map((s) => s.attribution), ...STATIC_CREDITS] });
+    return json(200, { connectors: statusOf(st), transit, credits: [...new Set([...st.map((s) => s.attribution), ...STATIC_CREDITS])] });
   }
   const fixed = FIXED[pathname];
   if (fixed) {

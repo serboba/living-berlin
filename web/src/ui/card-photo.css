@@ -1,0 +1,30 @@
+/* Photo at the top of the info card (ui/card-photo.ts). Fixed ratio → no jump while loading. */
+.lb-card-photo { margin: 0; }
+.lb-card-photo-frame {
+  display: block; position: relative; overflow: hidden; aspect-ratio: 16 / 9; max-height: 190px; width: 100%;
+  background: linear-gradient(110deg, rgba(255, 255, 255, 0.04) 30%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.04) 70%) 0 0 / 300% 100%;
+  animation: lb-photo-wait 1.6s linear infinite;
+}
+.lb-card-photo.is-loaded .lb-card-photo-frame { animation: none; background: rgba(255, 255, 255, 0.04); }
+.lb-card-photo-img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.3s ease; }
+.lb-card-photo.is-loaded .lb-card-photo-img { opacity: 1; }
+/* blend the photo's bottom edge into the card */
+.lb-card-photo-frame::after { content: ''; position: absolute; inset: auto 0 0; height: 28%; pointer-events: none; background: linear-gradient(180deg, transparent, rgba(8, 12, 22, 0.45)); }
+.lb-card-photo-credit {
+  margin: 5px 18px 0; font-size: 10.5px; line-height: 1.35; color: var(--lb-muted);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
+.lb-card-photo-link { color: var(--lb-soft); text-decoration: none; }
+.lb-card-photo-link:hover, .lb-card-photo-link:focus-visible { text-decoration: underline; }
+.lb-card-photo-slot:not(:empty) + .lb-card-head { padding-top: 8px; }
+@keyframes lb-photo-wait { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .lb-card-photo-frame { animation: none; } }
+
+/* phone bottom sheet (max-height 38dvh): a short strip, ≤ ~30% of the sheet */
+@media (max-width: 699px) {
+  .lb-card-photo-frame { aspect-ratio: auto; height: 11dvh; min-height: 72px; max-height: 104px; }
+  .lb-card-photo-credit { margin: 4px 14px 0 18px; font-size: 10px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .lb-card-photo-frame { aspect-ratio: auto; height: 84px; }
+}

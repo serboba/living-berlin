@@ -11,7 +11,10 @@ type Kind = 'museum' | 'church' | 'memorial' | 'park' | 'square' | 'venue' | 'br
 interface Landmark {
   id: string; name: string; lon: number; lat: number; sitelinks: number; kind: Kind;
   description: string | null; extract: string | null; wiki: string | null; lang: 'en' | 'de' | null;
+  photo?: Photo | null; website?: string | null;
 }
+/** Wikimedia Commons main image (Wikidata P18), freely licensed; see server/src/feeds/_commons.ts. */
+interface Photo { url: string; w: number; h: number; page: string; author: string; license: string; licenseUrl: string | null }
 interface LandmarksData { builtAt: number; landmarks: Landmark[] }
 interface Item { l: Landmark; h: number; rank: number; tw: number }
 
@@ -131,7 +134,7 @@ export default function createLandmarksLayer(): LayerController {
         new ScatterplotLayer<Item>({
           id: 'landmarks-tops', data,
           getPosition: (it) => [it.l.lon, it.l.lat, it.h],
-          getRadius: (it) => (it.rank < 25 ? 2.6 : 1.9), radiusUnits: 'pixels',
+          getRadius: (it) => (it.rank < 25 ? 2.6 : 1.9) + (it.l.kind === 'museum' ? 0.7 : 0), radiusUnits: 'pixels',
           getFillColor: (it) => (it.l.id === selected ? [255, 255, 255, 255] : dark ? [...col(it).map((v) => v + (255 - v) * 0.5) as RGB, 255] : [...col(it), 255]) as RGBA,
           stroked: !dark, getLineColor: [255, 255, 255, 230], lineWidthMinPixels: 0.8,
           pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 220],
@@ -176,6 +179,7 @@ export default function createLandmarksLayer(): LayerController {
       const fields: [string, string][] = [];
       if (l.extract) fields.push(['About', l.extract]);
       fields.push(['Prominence', `#${it.rank + 1} in Berlin · ${l.sitelinks} Wikipedia language editions`]);
+      if (l.website) fields.push(['Website', l.website]);
       if (l.wiki) fields.push(['Wikipedia', prettyUrl(l.wiki)]);
       fields.push(['Wikidata', `https://www.wikidata.org/wiki/${l.id}`]);
       fields.push(['Source', l.extract ? 'Text: Wikipedia (CC BY-SA 4.0); data: Wikidata (CC0)' : 'Wikidata (CC0)']);
@@ -186,10 +190,20 @@ export default function createLandmarksLayer(): LayerController {
         subtitle: l.description ? l.description.charAt(0).toUpperCase() + l.description.slice(1) : KINDS[l.kind].label,
         color: hex(KINDS[l.kind].night),
         fields,
+        photo: l.photo ? { ...l.photo, alt: `Photo of ${l.name}` } : null,
         position: () => (byKey.has(l.id) ? [l.lon, l.lat] : null),
       };
     },
     setSelected(k) { selected = k; },
+    // "Near me" card: nearest landmarks with their Wikipedia lead, from the last poll
+    nearby(lon, lat, limit) {
+      const d = (x: number, y: number) => Math.round(Math.hypot((x - lon) * 67_800, (y - lat) * 111_320));
+      return items.map((it) => ({ it, m: d(it.l.lon, it.l.lat) })).sort((a, b) => a.m - b.m).slice(0, limit).map(({ it, m }) => ({
+        key: it.l.id, title: it.l.name, detail: it.l.description ? it.l.description.charAt(0).toUpperCase() + it.l.description.slice(1) : KINDS[it.l.kind].label,
+        lon: it.l.lon, lat: it.l.lat, dist: m, color: hex(KINDS[it.l.kind].night), blurb: it.l.extract ?? undefined,
+        select: () => ctrl.select!({ layer: { id: 'landmarks-tops' }, object: it } as unknown as PickingInfo),
+      }));
+    },
   };
   return ctrl;
 }

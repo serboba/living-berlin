@@ -249,6 +249,8 @@ export default function createSharingLayer(): LayerController {
           title: 'Dott e-scooter',
           subtitle: s[2] >= 0 ? `${s[2]} % battery${s[3] >= 0 ? ` · ~${s[3]} km range` : ''}` : 'battery unknown',
           color: hex(battColor(s[2])),
+          basis: 'observed',
+          asOf: dott?.data?.lastUpdated ?? dott?.updated ?? null,
           fields: [
             ['Battery', s[2] >= 0 ? `${s[2]} %` : '–'],
             ['Range', s[3] >= 0 ? `~${s[3]} km` : '–'],
@@ -267,6 +269,8 @@ export default function createSharingLayer(): LayerController {
           title: s[4] || 'Call a Bike station',
           subtitle: `Call a Bike · ${s[2] === 0 ? 'empty' : `${s[2]} bike${s[2] === 1 ? '' : 's'} available`}`,
           color: hex(DB_RED),
+          basis: 'observed',
+          get asOf() { return cab?.updated ?? null; },
           get fields() {
             const cur = stationByKey.get(key) ?? s;
             return [
@@ -281,6 +285,16 @@ export default function createSharingLayer(): LayerController {
       return null;
     },
     setSelected(key) { selected = key; },
+    // "Near me" card: nearest scooters (battery ≥ 20 %) and Call a Bike stations with a bike, from the last poll
+    nearby(lon, lat, limit) {
+      const d = (x: number, y: number) => Math.round(Math.hypot((x - lon) * 67_800, (y - lat) * 111_320));
+      const sc = (dott?.data?.scooters ?? []).filter((s) => s[2] < 0 || s[2] >= 20).map((s) => ({ s, m: d(s[0], s[1]) })).sort((a, b) => a.m - b.m).slice(0, 1);
+      const st = (cab?.data?.stations ?? []).filter((s) => s[2] > 0).map((s) => ({ s, m: d(s[0], s[1]) })).sort((a, b) => a.m - b.m).slice(0, 1);
+      return [
+        ...sc.map(({ s, m }) => ({ key: scooterKey(s), title: 'Dott e-scooter', detail: s[2] >= 0 ? `${s[2]} % battery${s[3] >= 0 ? ` · ~${s[3]} km` : ''}` : 'battery unknown', lon: s[0], lat: s[1], dist: m, color: hex(battColor(s[2])), select: () => ctrl.select!({ layer: { id: 'sharing-scooters' }, object: s } as unknown as PickingInfo) })),
+        ...st.map(({ s, m }) => ({ key: stationKey(s), title: s[4] || 'Call a Bike station', detail: `Call a Bike · ${s[2]} bike${s[2] === 1 ? '' : 's'}`, lon: s[0], lat: s[1], dist: m, color: hex(DB_RED), select: () => ctrl.select!({ layer: { id: 'sharing-cab' }, object: s } as unknown as PickingInfo) })),
+      ].sort((a, b) => a.dist - b.dist).slice(0, limit);
+    },
   };
   return ctrl;
 }

@@ -276,6 +276,7 @@ export default function createMarketsLayer(): LayerController {
           return `${m.kind === 'xmas' ? 'Christmas market' : 'Weekly market'} · ${statusText(state(it, now), now)}`;
         },
         color: hex(m.kind === 'xmas' ? GOLD : COPPER),
+        basis: 'scheduled', // published dates and opening hours
         get fields() {
           const now = Date.now();
           const rows: [string, string][] = [];

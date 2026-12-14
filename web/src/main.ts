@@ -16,6 +16,9 @@ import { createAtmosphere } from './layers/atmosphere.ts';
 import { mountHud } from './ui/hud.ts';
 import { focus, focusView, type FocusId } from './core/focus.ts';
 import { applyFocus } from './map/focus.ts';
+import { attachFarBuildings } from './map/far-buildings.ts';
+import { parseCameraHash, syncCameraHash } from './ui/permalink.ts';
+import { ambientActive } from './ui/ambient.ts';
 
 const transit = createTransitLayer();
 const bikes = createBikesLayer();
@@ -32,23 +35,26 @@ const only = new URLSearchParams(location.search).get('layers')?.split(',');
 const controllers = only ? all.filter((c) => only.includes(c.id)) : all;
 
 const grade = () => atmosphere.weatherGrade();
+// Shareable camera: a link with #lat,lon,zoom,bearing,pitch opens on that view (ui/permalink.ts).
+const shared = parseCameraHash(location.hash);
 
 const map = new maplibregl.Map({
   container: 'map',
   style: buildStyle(new Date(), grade()),
-  center: [BERLIN.center.lon, BERLIN.center.lat],
-  zoom: 13.5,
-  pitch: 60,
-  bearing: -17,
+  center: shared?.center ?? [BERLIN.center.lon, BERLIN.center.lat],
+  zoom: shared?.zoom ?? 13.5,
+  pitch: shared?.pitch ?? 60,
+  bearing: shared?.bearing ?? -17,
   maxPitch: 80,
   maxBounds: [[12.7, 52.15], [14.15, 52.85]],
   attributionControl: { compact: true },
-  hash: true,
+  hash: false, // our own #lat,lon,zoom,bearing,pitch (syncCameraHash below) instead of MapLibre's #zoom/lat/lon
   // Phones report DPR 3: rendering 3D buildings + deck layers at 3x is the biggest per-frame cost; 2x looks the same.
   pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
 });
 
 (window as any).__map = map;
+attachFarBuildings(map); // city-wide far skyline below z13 (map/far-buildings.ts)
 const overlay = new MapboxOverlay({ interleaved: true, layers: [], pickingRadius: 12, onClick: onPick, getCursor: ({ isHovering }) => (isHovering ? 'pointer' : 'grab') });
 map.addControl(overlay as unknown as maplibregl.IControl);
 // Debug/test hook (used by headless checks): picking and controllers.
@@ -63,6 +69,10 @@ const hud = mountHud({
   credits: async () => (await getJSON<{ credits: string[] }>('/api/status')).credits,
 });
 hud.setLoading(0.15, 'Loading the city');
+// Rewrite the hash when the camera settles; not while following a vehicle or in ambient mode.
+let following = false;
+hud.onFollowChange((f) => { following = f; });
+syncCameraHash(map, () => following || ambientActive());
 // Hard cap: the loader must never outlive a slow style/tile load or a missing feed.
 const loaderCap = setTimeout(() => hud.hideLoading(), 12_000);
 

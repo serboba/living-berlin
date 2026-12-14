@@ -22,9 +22,16 @@ export interface Palette {
   land: string; landRes: string; landInd: string; landCom: string;
   park: string; grass: string; wood: string; cemetery: string; farmland: string; sand: string; pitch: string;
   water: string; waterEdge: string; waterway: string;
-  // roads
-  roadMotor: string; roadMajor: string; roadSecondary: string; roadMinor: string; roadPath: string;
-  casing: string; casingMotor: string;
+  // roads (see roads.ts): asphalt by class close up, a quiet network colour zoomed out
+  roadMotor: string; roadMajor: string; roadSecondary: string; roadMinor: string;
+  roadLowMajor: string; roadLowMinor: string;
+  /** Footway / pedestrian paving, and Berlin's red cycle tracks. */
+  roadPath: string; roadCycle: string;
+  /** Sidewalk (casing, a bit lighter than the asphalt), motorway shoulder, zoomed-out outline, kerb stones. */
+  casing: string; casingMotor: string; casingLow: string; kerb: string;
+  /** Lane markings. */
+  roadMark: string; roadMarkOpacity: number;
+  tramRail: string; bridgeShadow: string;
   glow: string; glowOpacity: number; rail: string; railOpacity: number;
   // buildings (4 variants per height class) + lit-window tint
   bLow: string[]; bMid: string[]; bTall: string[]; bLit: string[]; litMix: number;
@@ -49,8 +56,10 @@ const DAY: Palette = {
   land: '#ebe6db', landRes: '#e3ddd0', landInd: '#dcd9d4', landCom: '#e6ddcf',
   park: '#aed08a', grass: '#bcd897', wood: '#8bb873', cemetery: '#a9c690', farmland: '#e2e5c2', sand: '#efe1bd', pitch: '#a6d38c',
   water: '#5fa9d2', waterEdge: '#a6d9f0', waterway: '#6fb3d8',
-  roadMotor: '#fff1d2', roadMajor: '#ffffff', roadSecondary: '#fdfcf9', roadMinor: '#f8f6f1', roadPath: '#f2eee6',
-  casing: '#d3cabb', casingMotor: '#d9b582',
+  roadMotor: '#9b9a97', roadMajor: '#a3a29e', roadSecondary: '#aaa8a4', roadMinor: '#b3b1ac',
+  roadLowMajor: '#ffffff', roadLowMinor: '#f8f6f1', roadPath: '#e3ded5', roadCycle: '#d7a89c',
+  casing: '#d9d5cd', casingMotor: '#c6c4bf', casingLow: '#d2cbc0', kerb: '#eeebe5',
+  roadMark: '#ffffff', roadMarkOpacity: 0.9, tramRail: '#6c6f75', bridgeShadow: '#3a362f',
   glow: '#ffffff', glowOpacity: 0, rail: '#a9a39a', railOpacity: 0.55,
   // Berlin plaster and sandstone: cream, sand, pale rose, stone grey; towers cool glass-and-steel
   bLow: ['#f8eddc', '#f1e4d2', '#f6e6dc', '#ece8e0'],
@@ -58,7 +67,7 @@ const DAY: Palette = {
   bTall: ['#e5edf5', '#dae4ee', '#eff2f5', '#d6e0ea'],
   bLit: ['#f8eddc', '#f1e4d2', '#e5edf5'], litMix: 0, windows: 0, roof: '#f2efe9',
   ao: '#4a4238', aoOpacity: 0.3,
-  labelInk: '#4a4540', labelHalo: '#fbf8f2', districtInk: '#6b5f52', waterInk: '#2f6d91', streetInk: '#6a645c',
+  labelInk: '#4a4540', labelHalo: '#fbf8f2', districtInk: '#6b5f52', waterInk: '#2f6d91', streetInk: '#57514a',
   sky: '#86bfe8', horizon: '#e9f1f5', fog: '#e9eef0',
   skyHorizonBlend: 0.6, horizonFogBlend: 0.6, fogGroundBlend: 0.35, atmosphereBlend: 0.7,
   lightColor: '#fff7ea', lightIntensity: 0.64,
@@ -70,15 +79,17 @@ const GOLDEN: Palette = {
   land: '#eedfcf', landRes: '#e9d8c6', landInd: '#e1d5ca', landCom: '#ebd8c4',
   park: '#b5c68e', grass: '#c0cc98', wood: '#8ba072', cemetery: '#adb98e', farmland: '#e8dcb8', sand: '#f0d9b4', pitch: '#b2c88c',
   water: '#6f9fc4', waterEdge: '#f7d2a6', waterway: '#7aa7c9',
-  roadMotor: '#fde2b6', roadMajor: '#fff3e2', roadSecondary: '#fcefdf', roadMinor: '#f7e9d7', roadPath: '#f0dfc9',
-  casing: '#cfb293', casingMotor: '#d39a62',
+  roadMotor: '#9d958c', roadMajor: '#a59d94', roadSecondary: '#aca49a', roadMinor: '#b4aba0',
+  roadLowMajor: '#fff3e2', roadLowMinor: '#f7e9d7', roadPath: '#e6d9c8', roadCycle: '#d9a28e',
+  casing: '#dacdbc', casingMotor: '#c8bcae', casingLow: '#d2bba1', kerb: '#efe3d4',
+  roadMark: '#fff8ee', roadMarkOpacity: 0.85, tramRail: '#73675d', bridgeShadow: '#3d2c20',
   glow: '#ffd29a', glowOpacity: 0, rail: '#a38f7c', railOpacity: 0.5,
   bLow: ['#f9e6d0', '#f4dec6', '#f8e4d0', '#f1dac2'],
   bMid: ['#f7e5d2', '#f1dfcc', '#f9e8d6', '#eedbc8'],
   bTall: ['#f3e6dc', '#ede0d8', '#f6ebe2', '#e8dcd6'],
   bLit: ['#f7e8d6', '#f2e1cd', '#f1e7e0'], litMix: 0, windows: 0, roof: '#efe0cf',
   ao: '#4a3426', aoOpacity: 0.3,
-  labelInk: '#5a4330', labelHalo: '#fbeedd', districtInk: '#7b5a3e', waterInk: '#3b6585', streetInk: '#6f5a46',
+  labelInk: '#5a4330', labelHalo: '#fbeedd', districtInk: '#7b5a3e', waterInk: '#3b6585', streetInk: '#5e4b3a',
   sky: '#e8a97f', horizon: '#ffd6a0', fog: '#f4d4b0',
   skyHorizonBlend: 0.75, horizonFogBlend: 0.7, fogGroundBlend: 0.4, atmosphereBlend: 0.8,
   lightColor: '#ffe4c4', lightIntensity: 0.55,
@@ -90,8 +101,10 @@ const DUSK: Palette = {
   land: '#3d4460', landRes: '#424862', landInd: '#3b4058', landCom: '#454a66',
   park: '#38504f', grass: '#3d5555', wood: '#2f4646', cemetery: '#3a4c4e', farmland: '#454a5c', sand: '#575566', pitch: '#3c5654',
   water: '#2c4d74', waterEdge: '#7f8fc4', waterway: '#36598a',
-  roadMotor: '#bf9c7c', roadMajor: '#a3928e', roadSecondary: '#7b7890', roadMinor: '#5a5e78', roadPath: '#50546c',
-  casing: '#2c3149', casingMotor: '#3a3348',
+  roadMotor: '#3e4153', roadMajor: '#424557', roadSecondary: '#45485b', roadMinor: '#494c5f',
+  roadLowMajor: '#8a869c', roadLowMinor: '#5a5e78', roadPath: '#565a70', roadCycle: '#6b4f5b',
+  casing: '#585b70', casingMotor: '#4f5267', casingLow: '#2c3149', kerb: '#6a6d82',
+  roadMark: '#dcdeea', roadMarkOpacity: 0.6, tramRail: '#8c90a8', bridgeShadow: '#10121f',
   glow: '#e6b486', glowOpacity: 0.18, rail: '#7d7f9c', railOpacity: 0.45,
   bLow: ['#575b78', '#535773', '#5b5f7e', '#50546f'],
   bMid: ['#5a5f7d', '#555a79', '#5f6483', '#525775'],
@@ -110,8 +123,10 @@ const NIGHT: Palette = {
   land: '#0e1422', landRes: '#111827', landInd: '#10151f', landCom: '#131a2a',
   park: '#0d1b1e', grass: '#0f1e21', wood: '#0a1719', cemetery: '#0e1a1d', farmland: '#111722', sand: '#171a24', pitch: '#0f1f22',
   water: '#0d2a48', waterEdge: '#3b7cb0', waterway: '#123355',
-  roadMotor: '#d6ae7c', roadMajor: '#b39370', roadSecondary: '#5f574e', roadMinor: '#2c2c31', roadPath: '#212228',
-  casing: '#0c1019', casingMotor: '#120f0d',
+  roadMotor: '#24262c', roadMajor: '#26282e', roadSecondary: '#282a30', roadMinor: '#2a2c32',
+  roadLowMajor: '#585b68', roadLowMinor: '#2c303d', roadPath: '#2e3139', roadCycle: '#3d2b2f',
+  casing: '#363941', casingMotor: '#30323a', casingLow: '#0c1019', kerb: '#464952',
+  roadMark: '#cfd2da', roadMarkOpacity: 0.55, tramRail: '#7d8596', bridgeShadow: '#000000',
   glow: '#dca46c', glowOpacity: 0.26, rail: '#4a5878', railOpacity: 0.55,
   bLow: ['#202634', '#232a38', '#1e2431', '#262d3c'],
   bMid: ['#222937', '#262d3c', '#202633', '#29303f'],
@@ -205,7 +220,8 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
   const day = clamp01(daylight);
 
   const groundKeys = ['land', 'landRes', 'landInd', 'landCom', 'park', 'grass', 'wood', 'cemetery', 'farmland', 'sand', 'pitch'] as const;
-  const roadKeys = ['roadMotor', 'roadMajor', 'roadSecondary', 'roadMinor', 'roadPath', 'casing', 'casingMotor'] as const;
+  const roadKeys = ['roadMotor', 'roadMajor', 'roadSecondary', 'roadMinor', 'roadLowMajor', 'roadLowMinor', 'roadPath', 'roadCycle',
+    'casing', 'casingMotor', 'casingLow', 'kerb', 'tramRail'] as const;
   const bKeys = ['bLow', 'bMid', 'bTall'] as const;
   const map = (f: (c: string) => string, keys: readonly (keyof Palette)[]) => {
     for (const k of keys) {
@@ -236,7 +252,7 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
   if (wet > 0) {
     const darker = (c: string) => scale(c, 1 - 0.14 * wet);
     map(darker, groundKeys);
-    map((c) => scale(c, 1 - 0.22 * wet * day), ['roadMajor', 'roadSecondary', 'roadMinor', 'roadPath', 'roadMotor']);
+    map((c) => scale(c, 1 - 0.22 * wet * day), ['roadMajor', 'roadSecondary', 'roadMinor', 'roadPath', 'roadMotor', 'roadCycle', 'casing', 'kerb']);
     map((c) => scale(c, 1 - 0.1 * wet), bKeys);
     p.water = mix(scale(p.water, 1 - 0.25 * wet), day > 0.3 ? '#3f7397' : '#0a2440', 0.35 * wet);
     p.waterEdge = mix(p.waterEdge, '#e8f4ff', 0.35 * wet);
@@ -247,7 +263,7 @@ export function applyWeather(p0: Palette, wx: Weather, daylight: number): Palett
   if (snow > 0) {
     const s = p.snow;
     map((c) => mix(c, s, snow * 0.85), groundKeys);
-    map((c) => mix(c, s, snow * 0.45), ['roadMinor', 'roadPath', 'casing']);
+    map((c) => mix(c, s, snow * 0.45), ['roadMinor', 'roadLowMinor', 'roadPath', 'roadCycle', 'casing', 'kerb']);
     map((c) => mix(c, s, snow * 0.55), bKeys);
     p.wood = mix(p0.wood, s, snow * 0.6);
     p.sky = mix(p.sky, day > 0.3 ? '#b9cadc' : '#1d2638', 0.6 * snow);

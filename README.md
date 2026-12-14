@@ -48,3 +48,10 @@ version locally: `npm run dev:cf` (wrangler dev). The Dockerfile still builds a 
 
 Public transport: © VBB Verkehrsverbund Berlin-Brandenburg GmbH (CC BY 4.0). Rain radar: © Deutscher Wetterdienst,
 via Bright Sky. Bike share: nextbike Berlin (CC0 1.0). Base map: © OpenStreetMap contributors, OpenFreeMap, OpenMapTiles.
+
+Every source, its licence and its conditions (and the feeds whose terms are not stated) are listed in
+[DATA_LICENSES.md](DATA_LICENSES.md). Independent project, not affiliated with VBB, BVG, S-Bahn Berlin, DWD or the
+State of Berlin.
+
+Share a view: the URL hash holds the camera (`#lat,lon,zoom,bearing,pitch`). Keys: `?` help, `L` layers, `/` search,
+`M` ambient mode (the camera wanders on its own; for a screen on the wall), `H` hide the interface.

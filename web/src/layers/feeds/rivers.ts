@@ -282,6 +282,8 @@ export default function createRiversLayer(): LayerController {
         title: `${g.place}${sideTxt}`,
         subtitle: `${g.water} · ${Math.round(g.level)} cm${g.trend ? ` · ${g.trend}` : ''}`,
         color: rgbHex(colorOf(g)),
+        basis: 'observed',
+        asOf: Date.parse(g.t) || null,
         fields,
         position: () => {
           const cur = data?.gauges.find((x) => x.id === g.id);

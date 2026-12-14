@@ -319,6 +319,7 @@ export default function createFoodLayer(): LayerController {
         title: p[3] || c.label,
         get subtitle() { return statusText(placeState(p, Date.now()), Date.now()); },
         color: hex(c.color),
+        basis: 'scheduled', // open/closed comes from the listed opening hours
         get fields() {
           const now = Date.now();
           const rows: [string, string][] = [['Category', c.label]];
@@ -335,6 +336,20 @@ export default function createFoodLayer(): LayerController {
       };
     },
     setSelected(k) { selected = k; },
+    // "Near me" card: nearest places open now (by their opening_hours); if none within 600 m, the nearest of any
+    nearby(lon, lat, limit) {
+      if (!data) return [];
+      const now = Date.now();
+      evaluate(now);
+      const d = (x: number, y: number) => Math.round(Math.hypot((x - lon) * 67_800, (y - lat) * 111_320));
+      const near = (list: Place[]) => list.filter((p) => p[3]).map((p) => ({ p, m: d(p[0], p[1]) })).sort((a, b) => a.m - b.m).slice(0, limit);
+      let hits = near(openList);
+      if (!hits.length || hits[0].m > 600) hits = near(data.places);
+      return hits.map(({ p, m }) => ({
+        key: key(p), title: p[3], detail: `${catOf(p).label}${p[5] ? ` · ${p[5]}` : ''} · ${statusText(placeState(p, now), now)}`,
+        lon: p[0], lat: p[1], dist: m, color: hex(catOf(p).color), select: () => ctrl.select!({ layer: { id: 'food-open' }, object: p } as unknown as PickingInfo),
+      }));
+    },
   };
   return ctrl;
 }

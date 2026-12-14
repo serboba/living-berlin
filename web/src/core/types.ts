@@ -29,7 +29,31 @@ export interface Selection {
   fields: [string, string][]; // label/value rows
   /** Current position; called every frame while selected (vehicles move). null = gone. */
   position(): [number, number] | null;
+  /** How we know this (provenance chip on the card): observed = a measurement/report (GPS, ADS-B, a sensor, a
+   *  dock count), estimated = computed from other data (timetable + live delays), scheduled = a plan or listing not
+   *  confirmed live, simulated = made up to look plausible. May be a getter (e.g. a vehicle gains a live fix). */
+  basis?: Basis;
+  /** ms epoch the shown data is from (the chip shows its age); a getter is fine. */
+  asOf?: number | null;
+  /** Photo at the top of the card (thumbnail URL on upload.wikimedia.org + the attribution its licence requires). */
+  photo?: CardPhoto | null;
+  /** Extra buttons in the card footer (e.g. the Wall's "Divided Berlin view"); `pressed` (a getter is fine) makes one a toggle. */
+  actions?: CardAction[];
 }
+
+export interface CardAction { label: string; pressed?: boolean; run(): void }
+
+/** An extra switch shown under a layer in the Layers sheet (e.g. the Wall's "Divided Berlin view"). */
+export interface LayerPreset { id: string; label: string; hint?: string; active(): boolean; toggle(): void }
+
+export interface CardPhoto {
+  url: string; w: number; h: number;
+  page: string; // file description page (linked from the credit)
+  author: string; license: string; licenseUrl: string | null;
+  alt: string;
+}
+
+export type Basis = 'observed' | 'estimated' | 'scheduled' | 'simulated';
 
 export interface LayerController {
   id: LayerId;
@@ -57,6 +81,27 @@ export interface LayerController {
   selectionFor?(key: string): Selection | null;
   /** Re-add MapLibre-native sources/layers after a style change (e.g. day/night switch). */
   onStyleLoad?(map: maplibregl.Map): void;
+  /** "Near me" card (ui/nearby.ts): this layer's closest things to a point, from data it already holds (no fetch). */
+  nearby?(lon: number, lat: number, limit: number): NearbyItem[];
+  /** Extra switches under this layer's card in the Layers sheet. */
+  presets?: LayerPreset[];
+}
+
+/** One row of the "Near me" card. */
+export interface NearbyItem {
+  key: string;
+  title: string;
+  /** One short line, e.g. "7 bikes · 12 free docks", "Open until 22:00". */
+  detail: string;
+  lon: number;
+  lat: number;
+  /** metres from the query point */
+  dist: number;
+  color: string; // hex accent
+  /** A longer text (e.g. a landmark's Wikipedia lead), shown clamped. */
+  blurb?: string;
+  /** The info card for this item (opened on tap). */
+  select(): Selection | null;
 }
 
 export async function getJSON<T>(url: string): Promise<T> {

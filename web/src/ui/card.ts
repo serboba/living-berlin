@@ -1,7 +1,9 @@
 // Info card for the current selection, with follow-cam toggle.
 import { h, setText } from './dom.ts';
 import { icon } from './icons.ts';
-import type { Selection } from '../core/types.ts';
+import type { Basis, Selection } from '../core/types.ts';
+import './polish.css';
+import { photoFigure } from './card-photo.ts';
 
 /** Field values that are web addresses become links (short label: the host), everything else stays text. */
 function setValue(dd: Element, v: string): void {
@@ -14,6 +16,25 @@ function setValue(dd: Element, v: string): void {
   if (label.length > 34) label = label.slice(0, 33) + '…';
   dd.replaceChildren(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'lb-card-link', title: url, text: label }));
 }
+/** Provenance chip labels (see Selection.basis). */
+export const BASIS: Record<Basis, { label: string; hint: string }> = {
+  observed: { label: 'Observed', hint: 'Measured or reported by the source (GPS, ADS-B, a sensor or a dock count)' },
+  estimated: { label: 'Estimated', hint: 'Computed from other data, e.g. the timetable plus live delays' },
+  scheduled: { label: 'Scheduled', hint: 'From a plan or listing, not confirmed live' },
+  simulated: { label: 'Simulated', hint: 'Made up to look plausible; not real positions' },
+};
+const age = (ms: number) => {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  return s < 5 ? 'just now' : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 86400 * 2 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+};
+/** "Estimated · 12 s ago", or '' when the selection says nothing about its basis. */
+function provText(sel: Selection): string {
+  const b = sel.basis ? BASIS[sel.basis] : null;
+  if (!b) return '';
+  const t = sel.asOf;
+  return t != null && Number.isFinite(t) && t > 0 && t < Date.now() + 60_000 ? `${b.label} · ${age(t)}` : b.label;
+}
+
 const fieldNodes = (rows: [string, string][]) => rows.flatMap(([k, v]) => { const dd = h('dd'); setValue(dd, v); return [h('dt', { text: k }), dd]; });
 
 export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) => void }) {
@@ -24,13 +45,45 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
   const followLabel = h('span', { text: 'Follow' });
   const followBtn = h('button', { class: 'lb-btn lb-btn--primary', type: 'button', 'aria-pressed': 'false', title: 'Keep the camera on this' }, icon('follow'), followLabel);
   const closeBtn = h('button', { class: 'lb-iconbtn lb-card-close', type: 'button', 'aria-label': 'Close details (Esc)' }, icon('close'));
+  const prov = h('p', { class: 'lb-card-prov', hidden: true });
+  const syncProv = (s: Selection) => {
+    const text = provText(s);
+    setText(prov, text);
+    prov.hidden = !text;
+    prov.dataset.basis = s.basis ?? '';
+    const hint = s.basis ? BASIS[s.basis].hint : '';
+    if (prov.title !== hint) prov.title = hint;
+  };
+  const photo = h('div', { class: 'lb-card-photo-slot' });
+  const syncPhoto = (s: Selection) => {
+    const p = s.photo;
+    if (!p) { photo.replaceChildren(); delete photo.dataset.src; return; }
+    if (photo.dataset.src === p.url && photo.firstChild) return;
+    photo.dataset.src = p.url;
+    photo.replaceChildren(photoFigure(p));
+  };
   const gone = h('p', { class: 'lb-card-gone', hidden: true, text: 'No longer on the map: this trip has ended or the data was refreshed.' });
+  // extra footer buttons (Selection.actions); `pressed` is re-read on refresh
+  const actions = h('span', { class: 'lb-card-actions' });
+  const syncActions = (s: Selection, rebuild: boolean) => {
+    const list = s.actions ?? [];
+    if (rebuild || actions.children.length !== list.length) {
+      actions.replaceChildren(...list.map((a) => h('button', { class: 'lb-btn', type: 'button', onclick: () => { a.run(); syncActions(s, false); } }, h('span', { text: a.label }))));
+    }
+    list.forEach((a, i) => {
+      const b = actions.children[i] as HTMLElement;
+      if (a.pressed === undefined) b.removeAttribute('aria-pressed'); else b.setAttribute('aria-pressed', String(a.pressed));
+      b.classList.toggle('is-on', !!a.pressed);
+    });
+  };
   const el = h('aside', { class: 'lb-card lb-glass', role: 'region', 'aria-labelledby': 'lb-card-title', hidden: true },
     h('div', { class: 'lb-card-accent' }),
+    photo,
     h('header', { class: 'lb-card-head' }, h('div', { class: 'lb-card-heading' }, kind, title, subtitle), closeBtn),
     fields,
+    prov,
     gone,
-    h('footer', { class: 'lb-card-foot' }, followBtn),
+    h('footer', { class: 'lb-card-foot' }, actions, followBtn),
   );
 
   let sel: Selection | null = null;
@@ -61,6 +114,9 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       setText(subtitle, next.subtitle ?? '');
       subtitle.hidden = !next.subtitle;
       fields.replaceChildren(...fieldNodes(next.fields));
+      syncPhoto(next);
+      syncProv(next);
+      syncActions(next, true);
       gone.hidden = true;
       followBtn.disabled = false;
       el.hidden = false;
@@ -87,6 +143,8 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       } else {
         fields.replaceChildren(...fieldNodes(rows));
       }
+      syncProv(sel);
+      syncActions(sel, false);
     },
     markGone() {
       gone.hidden = false;

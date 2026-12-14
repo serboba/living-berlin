@@ -2,6 +2,8 @@
 import type { Connector } from '../core/connector.ts';
 import _adsb_aircraft from './adsb-aircraft.ts';
 import _air from './air.ts';
+import _berlin_wall from './berlin-wall.ts';
+import _bvg_radar from './bvg-radar.ts';
 import _city_food from './city-food.ts';
 import _city_landmarks from './city-landmarks.ts';
 import _city_markets from './city-markets.ts';
@@ -9,6 +11,7 @@ import _power from './power.ts';
 import _rivers from './rivers.ts';
 import _sharing from './sharing.ts';
 import _space from './space.ts';
+import _tour_wiki from './tour-wiki.ts';
 import _viz_roadworks from './viz-roadworks.ts';
 import _viz_traffic from './viz-traffic.ts';
 import _warnings from './warnings.ts';
@@ -17,6 +20,8 @@ import _warnings from './warnings.ts';
 export const FEED_MODULES: Record<string, Connector<any> | Connector<any>[]> = {
   'adsb-aircraft.ts': _adsb_aircraft,
   'air.ts': _air,
+  'berlin-wall.ts': _berlin_wall,
+  'bvg-radar.ts': _bvg_radar,
   'city-food.ts': _city_food,
   'city-landmarks.ts': _city_landmarks,
   'city-markets.ts': _city_markets,
@@ -24,6 +29,7 @@ export const FEED_MODULES: Record<string, Connector<any> | Connector<any>[]> = {
   'rivers.ts': _rivers,
   'sharing.ts': _sharing,
   'space.ts': _space,
+  'tour-wiki.ts': _tour_wiki,
   'viz-roadworks.ts': _viz_roadworks,
   'viz-traffic.ts': _viz_traffic,
   'warnings.ts': _warnings,

@@ -12,6 +12,10 @@ import { createCredits, createShortcuts } from './overlays.ts';
 import { createRail, createFocusPill } from './focusbar.ts';
 import { createTutorial, tourDone } from './tutorial.ts';
 import { createSearch } from './search.ts';
+import { createTours } from './tours.ts';
+import { createNearby } from './nearby.ts';
+import { createAmbient } from './ambient.ts';
+import { dividedView } from './divided.ts';
 import { focus } from '../core/focus.ts';
 import type { Selection } from '../core/types.ts';
 import type { Hud, MountHudOptions } from './types.ts';
@@ -91,7 +95,14 @@ export function mountHud(opts: MountHudOptions): Hud {
     map, controllers,
     showSelection: (sel) => hud.showSelection(sel), // late-bound: main.ts wraps hud.showSelection
     onOpenChange: () => rail?.update(),
-    closeOthers: () => { rail?.closeMenu(); creditsPanel.hide(); shortcuts.hide(); if (!dock.scrim.hidden) dock.setOpen(false); },
+    closeOthers: () => { nearby.close(); rail?.closeMenu(); creditsPanel.hide(); shortcuts.hide(); if (!dock.scrim.hidden) dock.setOpen(false); },
+  });
+  // "Near me" card (ui/nearby.ts), opened from the More menu
+  const nearby = createNearby({
+    map, controllers, weather,
+    showSelection: (sel) => hud.showSelection(sel),
+    onOpenChange: () => rail?.update(),
+    closeOthers: () => { search.close(); tours.close(); rail?.closeMenu(); creditsPanel.hide(); shortcuts.hide(); if (!dock.scrim.hidden) dock.setOpen(false); },
   });
   rail = createRail(camera, {
     onSearch: () => search.toggle(),
@@ -101,6 +112,9 @@ export function mountHud(opts: MountHudOptions): Hud {
     onTutorial: () => tutorial.start(),
     onCredits: showCredits,
     onShortcuts: showShortcuts,
+    onTours: () => tours.toggle(),
+    onNearby: () => nearby.toggle(),
+    onAmbient: () => ambient.toggle(),
   });
   const railEl = rail.el;
   // Picking a view in a focus mode closes the phone sheet so the result is visible.
@@ -108,6 +122,7 @@ export function mountHud(opts: MountHudOptions): Hud {
 
   const closePanels = () => {
     search.close();
+    nearby.close();
     rail?.closeMenu();
     creditsPanel.hide();
     shortcuts.hide();
@@ -121,6 +136,10 @@ export function mountHud(opts: MountHudOptions): Hud {
     const p = air[0];
     if (p) map.flyTo({ center: [p.x, p.y], zoom: Math.max(11.5, 14 - p.z / 2500), pitch: 55, duration: 2400, essential: true });
   };
+  dividedView.attach(map, controllers); // "Divided Berlin" view (ui/divided.ts), switched from the Wall card / Layers sheet
+  const tours = createTours({ map, camera, controllers, closeOthers: () => { closePanels(); hud.showSelection(null); } });
+  // Ambient mode (ui/ambient.ts): M or the More menu; any input ends it
+  const ambient = createAmbient({ map, camera, controllers, onStart: () => { closePanels(); tours.close(); hud.showSelection(null); document.documentElement.classList.remove('lb-bare'); } });
   const tutorial = createTutorial([
     { title: 'Welcome to Living Berlin', text: 'A live 3D map of the city. Every moving light is a real train, tram or bus, placed from the timetable and live delays.', before: closePanels },
     { title: 'Tap anything that moves', text: 'Tap a vehicle to see its line, where it is heading and how late it is. Press Follow to ride along.', target: () => 'map', before: () => { closePanels(); hud.showSelection(null); } },
@@ -142,6 +161,8 @@ export function mountHud(opts: MountHudOptions): Hud {
     creditsPanel.el,
     shortcuts.el,
     search.el,
+    nearby.el,
+    tours.el,
   );
   document.body.append(root, tutorial.el);
   // Keep the loading screen on top until hideLoading().
@@ -187,6 +208,7 @@ export function mountHud(opts: MountHudOptions): Hud {
     const k = e.key;
     if (k === 'Escape') {
       if (search.isOpen()) search.close();
+      else if (nearby.isOpen()) nearby.close();
       else if (shortcuts.open) shortcuts.hide();
       else if (creditsPanel.open) creditsPanel.hide();
       else if (rail?.menuOpen()) rail.closeMenu(true);
@@ -202,6 +224,8 @@ export function mountHud(opts: MountHudOptions): Hud {
     if (/^[1-8]$/.test(k)) { camera.goKey(k); e.preventDefault(); return; }
     if (k === 't' || k === 'T') { camera.toggleFlythrough(); return; }
     if (k === 'l' || k === 'L') { dock.toggle(); return; }
+    if (k === 'm' || k === 'M') { ambient.toggle(); e.preventDefault(); return; }
+    if (k === 'h' || k === 'H') { document.documentElement.classList.toggle('lb-bare'); return; }
     if (k === '?') { creditsPanel.hide(); shortcuts.toggle(); e.preventDefault(); return; }
     if (k === ' ' && timeline && !(t instanceof HTMLButtonElement) && t?.getAttribute('role') !== 'switch') {
       timeline.togglePlay();
@@ -214,7 +238,7 @@ export function mountHud(opts: MountHudOptions): Hud {
       const prev = card.selection;
       if (!sel || (prev && prev.key !== sel.key)) camera.stopFollow();
       card.show(sel);
-      if (!sel && prev) search.selectionCleared();
+      if (!sel && prev) { search.selectionCleared(); nearby.selectionCleared(); }
       // Keep the tapped thing in sight: if the card (phone bottom sheet / side panel) now covers it, glide the map so it
       // sits in the middle of the area that is still visible.
       if (sel && (!prev || prev.key !== sel.key)) requestAnimationFrame(() => {
@@ -231,7 +255,7 @@ export function mountHud(opts: MountHudOptions): Hud {
       });
     },
     onFollowChange(cb) { followCbs.push(cb); },
-    deckLayers: (nowMs) => search.deckLayers(nowMs),
+    deckLayers: (nowMs) => [...search.deckLayers(nowMs), ...tours.deckLayers(nowMs), ...nearby.deckLayers(nowMs)],
     setLoading(progress, label) { loader.set(progress, label); },
     hideLoading() {
       const wasShown = loader.el.isConnected && !loader.el.classList.contains('is-leaving');

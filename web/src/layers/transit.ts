@@ -222,6 +222,7 @@ interface Veh {
   lon0: number; lat0: number; lon1: number; lat1: number; t0: number; t1: number;
   brg: number; // heading from the server (deg, clockwise from north)
   delay: number | null;
+  live: boolean; // position from a fresh live fix (BVG radar), not the timetable estimate
   offLon: number; offLat: number; offT: number; // blend from the previously displayed position
   angFrom: number; angT: number;
   born: number; died: number; // server-clock seconds; died = 0 while alive
@@ -319,12 +320,21 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   let status = 'loading';
   let stats = { n: 0, live: 0, onTime: 0, warn: 0, bad: 0, counts: {} as Record<string, number> };
   let rtMeta: { updated: number | null; stale: boolean; error?: string | null } = { updated: null, stale: true, error: null };
+  /** Live positions from the worker (BVG radar matched to GTFS trips): counts, match stats, cancelled trip keys. */
+  let liveInfo: { updated: number | null; stale: boolean; error: string | null; t: number | null; positioned: number; cancelledHidden: number; cancelled: string[]; match: unknown } | null = null;
+  let cancelledKeys = new Set<string>();
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const serverNow = () => Date.now() / 1000 + clockOffset;
   // debug hook (tests, console): window.__transit.vehicles()
   (globalThis as { __transit?: unknown }).__transit = {
-    vehicles: () => list.filter((v) => !v.died).map((v) => ({ key: v.key, mode: v.mode, line: routes[v.r]?.name, x: v.x, y: v.y, ang: v.ang, cars: v.cons.lens.length })),
+    vehicles: () => list.filter((v) => !v.died).map((v) => ({ key: v.key, mode: v.mode, line: routes[v.r]?.name, x: v.x, y: v.y, ang: v.ang, cars: v.cons.lens.length, live: v.live })),
+    /** Live-position counts: vehicles drawn, of them positioned from a live fix, estimated, cancelled hidden; match stats. */
+    live: () => {
+      const alive = list.filter((v) => !v.died);
+      const positioned = alive.filter((v) => v.live).length;
+      return { vehicles: alive.length, live: positioned, estimated: alive.length - positioned, cancelledHidden: liveInfo?.cancelledHidden ?? 0, info: liveInfo };
+    },
   };
 
   // ---------- fetching ----------
@@ -391,7 +401,9 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         // the first estimate and big corrections (clock fixes) are taken at once; sub-second refinements are slewed
         // in frame(): a step of even 0.5 s moved every bus ~5 m at once, which read as jitter
         if (!clockAt || Math.abs(clockTarget - clockOffset) > 2) clockOffset = clockTarget;
-        ingest(d.vehicles as VehicleRow[], d.t0, d.t1, d.tracks, d.trackOff);
+        liveInfo = d.live ?? null;
+        cancelledKeys = new Set(d.live?.cancelled ?? []);
+        ingest(d.vehicles as VehicleRow[], d.t0, d.t1, d.tracks, d.trackOff, d.livePos);
         stats.counts = d.counts ?? {};
       }
       // set after the snapshot is in, so the panel never says "no vehicles running" while they are being placed
@@ -406,7 +418,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
   // ---------- snapshot ingestion ----------
 
-  function ingest(rows: VehicleRow[], t0: number, t1: number, tracks?: Float64Array, trackOff?: Int32Array) {
+  function ingest(rows: VehicleRow[], t0: number, t1: number, tracks?: Float64Array, trackOff?: Int32Array, livePos?: Uint8Array) {
     const now = serverNow();
     if (!baseT) baseT = t0 - 60;
     const seen = new Set<string>();
@@ -424,7 +436,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       }
       if (!v || v.died) {
         v = {
-          key, r, mode, lon0, lat0, lon1, lat1, t0, t1, brg, delay,
+          key, r, mode, lon0, lat0, lon1, lat1, t0, t1, brg, delay, live: false,
           offLon: 0, offLat: 0, offT: 0, angFrom: brg, angT: 0,
           born: vehicles.size === 0 && list.length === 0 ? now - FADE_S * Math.random() : now, died: 0,
           hist: [], x: lon0, y: lat0, hx: lon0, hy: lat0, ang: brg, shown: false,
@@ -451,6 +463,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         }
         Object.assign(v, { r, mode, lon0, lat0, lon1, lat1, t0, t1, brg, delay });
       }
+      v.live = !!livePos?.[ri];
       // the formation follows the route: a vehicle first seen before the routes loaded (mode fell back to 'bus') or
       // whose route index changed with a new timetable version gets its proper cars
       const ck = `${mode}:${route?.name ?? ''}`;
@@ -982,9 +995,13 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         const v = vehicles.get(key);
         const r = routeOf(v) ?? r0;
         const d = v ? v.delay : det()?.delay ?? null;
+        if (cancelledKeys.has(key)) return `${r ? kindLabel(r.mode, r.name) : 'Vehicle'} · cancelled`;
         return `${r ? kindLabel(r.mode, r.name) : 'Vehicle'} · ${delayText(d, true)}${v?.died ? ' · arrived' : ''}`;
       },
       color: r0?.color ?? '#888888',
+      // provenance chip: always estimated (timetable + GTFS-RT delays, or BVG/HAFAS radar, itself an estimate, not GPS)
+      basis: 'estimated',
+      get asOf() { return vehicles.get(key)?.live ? liveInfo?.updated ?? null : rtMeta.updated; },
       get fields() {
         const v = vehicles.get(key);
         const r = routeOf(v) ?? r0;
@@ -1019,6 +1036,8 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
           rows.push(['Next stop', 'loading…']);
         }
         rows.push(['Realtime', (d?.realtime ?? delay !== null) ? 'yes (VBB GTFS-RT)' : 'no, timetable estimate']);
+        if (cancelledKeys.has(key)) rows.push(['Status', 'cancelled (BVG)']);
+        else rows.push(['Position', v?.live ? 'live (BVG radar, HAFAS)' : 'estimated from timetable']);
         return rows;
       },
       position() {

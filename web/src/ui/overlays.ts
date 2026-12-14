@@ -39,7 +39,10 @@ function toggler(el: HTMLElement, focusEl: HTMLElement, onOpen?: () => void) {
 export function createCredits(credits: () => Promise<string[]>) {
   const list = h('ul', { class: 'lb-credits-list' });
   const note = h('p', { class: 'lb-credits-note', text: 'Vehicle positions are estimated from the timetable and live delay predictions, not GPS. Not for navigation.' });
-  const inner = h('div', { class: 'lb-sheet-body' }, list, note);
+  const standing = h('p', { class: 'lb-credits-standing' },
+    'Independent project. Not affiliated with or endorsed by VBB, BVG, S-Bahn Berlin, Deutsche Bahn, DWD, nextbike or the State of Berlin. Each info card says whether what it shows is observed, estimated, scheduled or simulated. Licences: ',
+    h('a', { href: 'https://github.com/serboba/berlin-experimental/blob/main/DATA_LICENSES.md', target: '_blank', rel: 'noopener noreferrer', text: 'DATA_LICENSES.md' }), '.');
+  const inner = h('div', { class: 'lb-sheet-body' }, list, note, standing);
   let ctl: ReturnType<typeof toggler>;
   const p = panel('lb-credits', 'Data & credits', 'lb-credits', [inner], () => ctl.hide());
   const load = async () => {
@@ -60,6 +63,8 @@ const KEYS: [string[], string][] = [
   [['Space'], 'Play or pause the rain radar'],
   [['L'], 'Show or hide the layer panel'],
   [['/'], 'Search stations and lines'],
+  [['M'], 'Ambient mode: the camera wanders by itself (any key or tap stops it)'],
+  [['H'], 'Hide or show the interface'],
   [['Esc'], 'Close details, stop following, show everything'],
   [['?'], 'Show this list'],
 ];

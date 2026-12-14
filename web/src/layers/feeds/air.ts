@@ -175,6 +175,8 @@ export default function createAirLayer(): LayerController {
         title: `${s.name}`,
         subtitle: `${TYPE[s.type] ?? 'Air station'} · ${band?.label ?? 'no index'}`,
         color: band?.color ?? '#aab4c3',
+        basis: 'observed',
+        asOf: s.t ? Date.parse(s.t) || null : null,
         fields,
         position: () => {
           const cur = data?.stations.find((x) => x.code === s.code);

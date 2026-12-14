@@ -207,8 +207,10 @@ export class TransitEngine {
     return { arr, dep, sched, hasRt };
   }
 
-  /** Positions of every vehicle running now (t0) and a few seconds ahead (t1), for client-side interpolation. Delay = predicted − scheduled arrival at the next stop. */
-  snapshot(nowMs: number, rtData: RTData | null, aheadSec = 6, withTracks = false): VehiclesSnapshot {
+  /** Positions of every vehicle running now (t0) and a few seconds ahead (t1), for client-side interpolation. Delay = predicted − scheduled arrival at the next stop.
+   *  `live.offsets`: metres to add to the timetable distance per trip key (live positions, shared/realtime-positions.ts);
+   *  `live.hide`: trip keys to leave out (reported cancelled by another source). */
+  snapshot(nowMs: number, rtData: RTData | null, aheadSec = 6, withTracks = false, live?: { offsets?: Map<string, number>; hide?: Set<string> }): VehiclesSnapshot {
     const t0 = Math.floor(nowMs / 1000);
     const t1 = t0 + aheadSec;
     const today = berlinYmd(nowMs);
@@ -230,12 +232,13 @@ export class TransitEngine {
         const tripId = this.index.trips.id[i];
         const rt = rtData?.trips.get(`${tripId}|${ymd}`);
         if (rt?.canceled) continue;
+        if (live?.hide?.has(`${tripId}|${ymd}`)) continue;
         const { arr, dep, sched, hasRt } = this.times(i, base, rt);
         const n = arr.length;
         if (t0 < dep[0] || t0 > arr[n - 1]) continue;
         const pi = this.index.trips.p[i];
         const pat = this.index.patterns[pi];
-        const distAt = (t: number) => {
+        const estAt = (t: number) => {
           if (t <= dep[0]) return pat.d[0];
           if (t >= arr[n - 1]) return pat.d[n - 1];
           let k = 0;
@@ -246,6 +249,9 @@ export class TransitEngine {
           const f = span > 0 ? (t - dep[k - 1]) / span : 1;
           return pat.d[k - 1] + f * (pat.d[k] - pat.d[k - 1]);
         };
+        // a live fix shifts the vehicle along its track; between fixes it keeps the timetable's pace (dead reckoning)
+        const liveOff = live?.offsets?.get(`${tripId}|${ymd}`) ?? 0;
+        const distAt = liveOff ? (t: number) => Math.max(pat.d[0], Math.min(pat.d[n - 1], estAt(t) + liveOff)) : estAt;
         const p0 = this.pointAt(pi, distAt(t0));
         let next = 0;
         while (next < n - 1 && arr[next] <= t0) next++;

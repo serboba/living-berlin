@@ -46,6 +46,7 @@ const P: Record<string, string> = {
   'back': '<path d="M14.5 6l-6 6 6 6"/>',
   'swap': '<path d="M8 4v15M4.5 7.5L8 4l3.5 3.5M16 20V5M12.5 16.5L16 20l3.5-3.5"/>',
   'locate': '<circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/>',
+  'tour': '<path d="M5 20.5V4"/><path d="M5 4.5h11l-2.2 3.5L16 11.5H5"/><circle cx="17.5" cy="18" r="2"/><path d="M5 18h3.5a2.5 2.5 0 0 0 0-5h-1" stroke-dasharray="2 2"/>',
   'keyboard': '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M6.5 10h.01M9.5 10h.01M12.5 10h.01M15.5 10h.01M17.5 10h.01M8 14h8" stroke-width="1.8"/>',
 };
 

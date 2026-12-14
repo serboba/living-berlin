@@ -276,6 +276,7 @@ export default function createSpaceLayer(): LayerController {
         title: s.norad === ISS ? 'International Space Station' : s.name,
         subtitle: `${Math.round(l.altKm)} km up · ${Math.round(l.el)}° ${compass(l.az)}`,
         color: s.norad === ISS ? '#ffecbe' : '#c8dcff',
+        basis: 'estimated', // propagated from CelesTrak orbital elements (SGP4), not tracked
         fields,
         position: () => {
           const cur = s.norad === ISS ? issNow : up.find((x) => x.sat.norad === s.norad);

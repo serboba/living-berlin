@@ -267,6 +267,8 @@ export function createBikesLayer(): LayerController {
         title: name || 'nextbike station',
         get subtitle() { const b = cur()[2]; return `nextbike · ${b === 0 ? 'empty' : `${b} bike${b === 1 ? '' : 's'} available`}`; },
         get color() { return hex(stationColor(cur())); },
+        basis: 'observed',
+        get asOf() { return meta.updated; },
         get fields(): [string, string][] {
           const [, , bikes, docks, capacity] = cur();
           return [
@@ -282,6 +284,18 @@ export function createBikesLayer(): LayerController {
       };
     },
     setSelected(key) { selected = key; },
+    // "Near me" card: nearest stations with a bike, and free-floating bikes, from the last poll (no extra fetch)
+    nearby(lon, lat, limit) {
+      if (!data) return [];
+      const d = (x: number, y: number) => Math.round(Math.hypot((x - lon) * 67_800, (y - lat) * 111_320));
+      const st = data.stations.filter((s) => s[2] > 0).map((s) => ({ s, m: d(s[0], s[1]) })).sort((a, b) => a.m - b.m).slice(0, limit);
+      const fr = data.free.map((b) => ({ b, m: d(b[0], b[1]) })).sort((a, b) => a.m - b.m).slice(0, 1);
+      return [
+        ...st.map(({ s, m }) => ({ key: stationKey(s), title: s[5] || 'nextbike station', detail: `nextbike · ${s[2]} bike${s[2] === 1 ? '' : 's'} · ${s[3]} free docks`, lon: s[0], lat: s[1], dist: m, color: hex(stationColor(s)), select: () => ctrl.select!({ layer: { id: 'bike-stations' }, object: s } as unknown as PickingInfo) })),
+        ...fr.map(({ b, m }) => ({ key: `nb-free:${b[0]},${b[1]}`, title: 'nextbike (free-floating)', detail: 'Bike parked outside a station', lon: b[0], lat: b[1], dist: m, color: hex(C_FREE),
+          select: (): Selection => ({ kind: 'other', key: `nb-free:${b[0]},${b[1]}`, title: 'nextbike', subtitle: 'Free-floating bike', color: hex(C_FREE), basis: 'observed', asOf: meta.updated, fields: [['Source', 'nextbike Berlin GBFS (CC0 1.0)']], position: () => [b[0], b[1]] }) })),
+      ].sort((a, b) => a.dist - b.dist).slice(0, limit);
+    },
   };
   return ctrl;
 }

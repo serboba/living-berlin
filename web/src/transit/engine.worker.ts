@@ -8,6 +8,7 @@ import { TransitSearch } from '../../../shared/transit-search.ts';
 import { decodeRt, decodeTrip, RT_AHEAD_S, type RTData, type RTWire } from '../../../shared/rt.ts';
 import { lineColor, lineKey, type Mode, type TransitIndex, type TransitLine } from '../../../shared/transit.ts';
 import type { TransitRequest, TransitReply, RealtimeMeta, TransitStatus } from './protocol.ts';
+import { LiveMatcher, type LiveWire } from '../../../shared/realtime-positions.ts';
 
 const RT_POLL_MS = 15_000;
 
@@ -56,6 +57,37 @@ function startIndexLoad(url: string, built: number | null, tag: string | null) {
   indexLoading = loadIndex(url, built)
     .catch((e) => { console.error('[transit] index load failed:', e); indexError = String(e); if (!engine) indexState = 'error'; builtAt = null; })
     .finally(() => { indexLoading = null; });
+}
+
+// ---------- live positions (BVG HAFAS radar via the server, shared/realtime-positions.ts) ----------
+/** A live fix older than this is ignored and the vehicle drifts back to the timetable estimate. */
+const LIVE_MAX_AGE_S = 90;
+let liveData: LiveWire | null = null;
+let liveMeta: { updated: number | null; stale: boolean; error: string | null } = { updated: null, stale: true, error: null };
+let matcher: LiveMatcher | null = null;
+let matchedT = 0;
+
+async function pollLive() {
+  try {
+    const res = await fetch('/api/feeds/bvg-radar', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = (await res.json()) as { updated: number | null; stale: boolean; error: string | null; data: LiveWire | null };
+    liveMeta = { updated: d.updated, stale: d.stale, error: d.error };
+    if (d.data) liveData = d.data;
+  } catch (e) {
+    liveMeta = { ...liveMeta, stale: true, error: String(e) };
+  }
+}
+
+/** Match new radar data to GTFS trips (once per radar snapshot, ~30 ms). */
+function liveState(nowS: number, rtNow: RTData | null) {
+  if (!engine) return null;
+  if (!matcher || matcher.engine !== engine) { matcher = new LiveMatcher(engine); matchedT = 0; }
+  if (liveData && liveData.t !== matchedT && nowS - liveData.t < LIVE_MAX_AGE_S) {
+    matcher.match(liveData, rtNow);
+    matchedT = liveData.t;
+  }
+  return { offsets: matcher.offsets(nowS, LIVE_MAX_AGE_S), live: matcher.liveKeys(nowS, LIVE_MAX_AGE_S), hide: matcher.cancelled };
 }
 
 async function pollRt() {
@@ -119,7 +151,21 @@ async function handle(req: TransitRequest): Promise<unknown> {
       if (!engine) return { status: indexState, error: indexError, version: null, realtime, t0: null, t1: null, vehicles: [], counts: {}, withRealtime: 0 };
       // The window only holds predictions up to RT_AHEAD_S past the feed time: older data would show stale delays.
       const fresh = rt && now() / 1000 - rt.feedTime < RT_AHEAD_S ? rt : null;
-      return { status: 'ready', version, realtime, ...engine.snapshot(now(), fresh, 6, true) };
+      const ls = liveState(now() / 1000, fresh);
+      const snap = engine.snapshot(now(), fresh, 6, true, ls ? { offsets: ls.offsets, hide: ls.hide } : undefined);
+      // per vehicle: 1 = position from a fresh live fix, 0 = timetable estimate
+      const livePos = new Uint8Array(snap.vehicles.length);
+      let liveCount = 0;
+      if (ls) snap.vehicles.forEach((v, k) => { if (ls.live.has(v[7])) { livePos[k] = 1; liveCount++; } });
+      const liveInfo = {
+        ...liveMeta,
+        t: liveData?.t ?? null,
+        positioned: liveCount,
+        cancelledHidden: ls?.hide.size ?? 0,
+        cancelled: ls ? [...ls.hide] : [],
+        match: matcher?.stats ?? null,
+      };
+      return { status: 'ready', version, realtime, ...snap, livePos, live: liveInfo };
     }
     case 'routes':
       return { version, routes: engine?.index.routes.map((r) => ({ name: r.name, mode: r.mode, color: lineColor(r.name, r.mode, r.color), line: lineKey(r.mode, r.name) })) ?? [] };
@@ -147,3 +193,5 @@ self.onmessage = async (ev: MessageEvent<TransitRequest>) => {
 
 void pollRt();
 setInterval(pollRt, RT_POLL_MS);
+void pollLive();
+setInterval(pollLive, RT_POLL_MS);

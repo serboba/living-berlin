@@ -49,6 +49,14 @@ function layerCard(c: LayerController, onToggle: () => void) {
       expand),
     more,
   );
+  // optional extra switches under the card (LayerController.presets, e.g. the Wall's "Divided Berlin view")
+  const presets = (c.presets ?? []).map((p) => {
+    const psw = h('button', { class: 'lb-switch lb-switch--mini', role: 'switch', type: 'button', 'aria-checked': String(p.active()), 'aria-label': p.label }, h('i'));
+    psw.addEventListener('click', () => { p.toggle(); onToggle(); });
+    const row = h('div', { class: 'lb-preset', title: p.hint ?? '' }, psw, h('span', { class: 'lb-preset-label', text: p.label }));
+    return { p, psw, row };
+  });
+  if (presets.length) card.append(h('div', { class: 'lb-presets' }, ...presets.map((x) => x.row)));
   card.style.setProperty('--hue', hueOf(c));
 
   sw.addEventListener('click', () => { c.setVisible(!c.visible); onToggle(); });
@@ -87,6 +95,7 @@ function layerCard(c: LayerController, onToggle: () => void) {
     card.dataset.status = s;
     card.classList.toggle('is-off', !c.visible);
     sw.setAttribute('aria-checked', String(c.visible));
+    for (const x of presets) x.psw.setAttribute('aria-checked', String(x.p.active()));
     dot.title = m.error ? `${STATUS_TEXT[s]}: ${m.error}` : STATUS_TEXT[s];
     setText(age, s === 'error' ? 'offline' : s === 'waiting' ? '' : s === 'simulated' ? 'sim' : shortAgo(m.updated, now));
     setText(summary, m.summary || (s === 'waiting' ? 'Waiting for the first update' : ''));

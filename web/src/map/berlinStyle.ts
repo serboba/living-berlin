@@ -4,6 +4,8 @@ import type { StyleSpecification, LightSpecification, SkySpecification, LayerSpe
 import { buildLayers, SRC } from './layers.ts';
 import type { Theme } from './theme.ts';
 import { ensureWindowImages } from './windows.ts';
+import { FAR_LAYER, FAR_SRC, farSource } from './far-buildings.ts';
+import { AIRPORT_SRC, airportSource } from './airport.ts';
 
 export const STYLE_NAME = 'living-berlin';
 
@@ -37,7 +39,7 @@ export function buildBerlinStyle(t: Theme): StyleSpecification {
     version: 8,
     name: STYLE_NAME,
     metadata: { 'living-berlin:mode': t.mode },
-    sources: { [SRC]: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>' } },
+    sources: { [SRC]: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>' }, [FAR_SRC]: farSource(), [AIRPORT_SRC]: airportSource() },
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     light: lightFor(t),
     sky: skyFor(t),
@@ -56,7 +58,7 @@ export const appliedTheme = (map: maplibregl.Map): Theme | null => themes.get(st
 
 /** Live-update an already loaded Living Berlin style to a theme. No-op for foreign styles. */
 export function applyBerlinTheme(map: maplibregl.Map, t: Theme): void {
-  if (!map.getLayer('building-3d') || !map.getLayer('road-motor')) return; // not our style
+  if (!map.getLayer('building-3d') || !map.getLayer('road-fill')) return; // not our style
   const sk = styleKey(map);
   themes.set(sk, t);
   let seen = applied.get(sk);
@@ -73,6 +75,8 @@ export function applyBerlinTheme(map: maplibregl.Map, t: Theme): void {
     if (windows) return; // the pattern itself is set by the loop below
     map.setPaintProperty('building-3d', 'fill-extrusion-pattern', undefined);
     seen!.delete('building-3d|fill-extrusion-pattern');
+    if (map.getLayer(FAR_LAYER)) map.setPaintProperty(FAR_LAYER, 'fill-extrusion-pattern', undefined);
+    seen!.delete(`${FAR_LAYER}|fill-extrusion-pattern`);
   });
   for (const layer of buildLayers(t.palette, windows) as (LayerSpecification & { paint?: Record<string, unknown>; layout?: Record<string, unknown> })[]) {
     if (!map.getLayer(layer.id)) continue;

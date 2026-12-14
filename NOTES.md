@@ -206,7 +206,7 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 
 1. **Cloudflare deploy (one time), easiest way: Cloudflare's Git integration, no token needed.**
    Dashboard → Workers & Pages → Create → **Import a repository** → connect GitHub → `serboba/berlin-experimental`.
-   Settings: production branch `main` (or this branch); build command `npm run build-gtfs && npm run build`;
+   Settings: production branch `main` (or this branch); build command `npm run build-gtfs && npm run build-trees && npm run build` (trees: see "Trees from Baumbestand Berlin");
    deploy command `npx wrangler deploy`; variable `NODE_VERSION=22`. Use Workers, not Pages: Pages can't host the
    Durable Object. Workers Paid ($5/month) is still needed. The timetable is rebuilt on every build, so it only
    refreshes when a build runs (any push, or "Retry deployment" in the dashboard), about weekly is enough.
@@ -226,6 +226,13 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 
 2. **Optional keys** (not needed to run): `ADSB_LOL_API_KEY` (faster plane polling), a Ticketmaster key (events
    layer), DB FaSta key (station lift/escalator status). Store as secrets, never in the repo.
+
+3. **Traffic: VIZ live data shipped, ask VIZ later (owner's decision 2026-12-14).** The viz.berlin.de Impressum
+   allows reuse "nur zu privaten Zwecken" without the operator's consent; the WFS states no licence. The owner chose to
+   ship the live "Verkehrslage" (credited to VIZ / SenMVKU / VMZ / HERE) and email VIZ (MDH@SenUVK.berlin.de /
+   VIZ-Redaktion@SenMVKU.berlin.de) later. If VIZ objects, set `DISABLE_CONNECTORS=^viz-traffic$` (anchored, so
+   `viz-traffic-net` keeps running) — note the section geometry in `viz-traffic-net` is VIZ data too. Roadworks
+   (`viz-roadworks.ts`) is in the same position.
 
 ## Next
 
@@ -281,6 +288,116 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
   stops as dots from 15.5 (earlier in Tram/Bus focus views), names on hover; a tap opens the departures board.
 - `TransitEngine.times()` is public now (used by the search).
 
+## Live positions (BVG radar via transport.rest, Dec 2026)
+Measured Mon 14 Dec 2026, 01:35–01:50 CET (night service; VBB GTFS-RT was stale at the time, feed time ~90 min old).
+- **Source:** `https://v6.bvg.transport.rest/radar` (bvg-rest 6.0.3 by Jannis R / derhuerst, wrapping the HAFAS API of
+  the BVG app). No key. Rate limit **100 req/min (burst 200)**; every URL is cached 30 s upstream (`x-cache`).
+  No data licence is stated on the site or in the API docs (code is ISC; data is whatever the BVG app shows). It is a
+  free best-effort community service, not an official BVG/VBB open-data product: **human to confirm this use is OK**
+  before relying on it in production. Credited in `STATIC_CREDITS` and the connector attribution (deduplicated).
+- **What it is (honest):** *not raw GPS.* HAFAS radar positions are HAFAS's own interpolation of the timetable plus
+  its realtime prognosis along the route polyline. Evidence: matched positions lie on our GTFS shapes within 1 m
+  (median; p95 2 m) — real GPS would scatter several metres off the centreline — and the gap to our timetable estimate
+  equals HAFAS's reported delay (60 s late → ~50 s behind, 180 s → ~230 s). Within a stop-to-stop segment HAFAS moves
+  vehicles linearly by time, like our engine. The prognoses themselves come from BVG's AVL (vehicle location) system,
+  so delays are measured, but positions between stops are interpolated. The app labels them "Position: live (BVG
+  radar, HAFAS)" vs "estimated from timetable"; the credits note "not GPS" stays true.
+  Benefit: HAFAS realtime keeps working when the VBB GTFS-RT feed is empty/stale (as at night), and it reflects
+  HAFAS's latest prognosis rather than our 30 s GTFS-RT snapshot. During the day the offsets vs GTFS-RT-based estimates
+  should be small (not measured yet: re-check daytime with `scratchpad/radar/scripts/proto.mts`-style comparison).
+- **Coverage:** one call over the whole Berlin bbox returned 175–199 vehicles at night (bus 140, tram 23, S 11, RE 1;
+  no U-Bahn on a Sunday night); `results=5000` was not capped. Daytime size/caps unknown: the connector uses a 2 × 2 grid
+  (4 calls / 30 s = **8 req/min**) and switches to 3 × 3 (18 req/min) if a tile ever returns `results` (1000) rows.
+  Response ~6.5 KB/vehicle uncompressed (≈ 1.1 MB for the city at night; daytime ~1,000–1,500 vehicles → ~10 MB
+  across the 4 tiles, parsed one tile at a time). The compact wire is ~200 B/vehicle (37 KB at night).
+- **Matching HAFAS → GTFS** (`shared/realtime-positions.ts`, in the transit worker, ~30–75 ms): HAFAS trip ids
+  (`1|127968|3|86|13122026`) have nothing in common with GTFS trip_ids, so each movement is matched on the timetable:
+  same mode + line name, and ≥ 2 of its stopovers (last departed, next, …, terminus) must be a stop of the candidate
+  trip within 350 m with the same planned time ± 90 s. Ties are skipped. Result at night: **181–186 of 182–188
+  matched (97–99 %)**, 0–2 ambiguous, 1 without a GTFS candidate. The live point is projected onto the trip's shape
+  (±3 km around the estimate, so loops snap to the right side; rejected if > 250 m off the track).
+- **Engine:** `snapshot(..., live)` adds a per-trip distance offset (live − estimate at the fix time), so the vehicle
+  keeps the timetable's pace between fixes (dead reckoning) and articulated cars still follow the track. Offsets are
+  blended in (≤ 12 m/s + ⅓ of the gap per snapshot) so a fix slides the vehicle instead of teleporting it; fixes older
+  than 90 s fade back to the estimate. Trips HAFAS reports with all remaining stops cancelled are hidden (radar does not
+  list fully cancelled trips, so this only catches partial-to-end cancellations; GTFS-RT CANCELED still applies).
+- Debug: `__transit.live()` → `{ vehicles, live, estimated, cancelledHidden, info: { match stats, … } }`;
+  `__transit.vehicles()` rows carry `live`. Local check in workerd (wrangler dev): 162 of 185 drawn vehicles live.
+- Possible follow-up: when GTFS-RT has no prediction, show HAFAS's delay in the card (the row carries it).
+
+## Berlin Wall layer and "Near me" card (Dec 2026)
+- **Berlin Wall** (`layers/feeds/wall.ts`, server `feeds/berlin-wall.ts` → `/api/feeds/berlin-wall`, off by default,
+  City group; loaded the first time it is switched on). Course: the **official Geoportal Berlin dataset "Verlauf der
+  Berliner Mauer, 1989"** (WFS `https://gdi.berlin.de/services/wfs/berlinermauer`, found via the GDI CSW catalogue;
+  traced from aerial photos of 25 April 1989 by the Forum für Geschichte und Gegenwart e.V.; **dl-de/zero-2.0**). Four
+  feature types, GeoJSON in EPSG:4326 straight from the WFS: border wall 159.7 km (116 lines, plus 2 "Unterwassergrenze"
+  pieces), inner wall/fence 179.4 km, political border where it left the wall 42.9 km, 67 border-strip polygons.
+  Memorials: one Overpass query (maps.mail.ru) for memorial sites, museums, watchtowers, remnants, steles/crosses for the
+  dead, filtered (Stolpersteine, the medieval/customs walls, Nazi-era "auf der Flucht erschossen" plaques and generic
+  "Grenz…" things far from the course are dropped) → 104 places; 15 headline sites get their English Wikipedia lead
+  (de article → en via langlinks). Payload 167 KB raw / 49 KB gzip. Rebuilt weekly (cached like the landmarks).
+- Look: glowing ground band + crisp line along the border wall, the wall as a translucent 3.6 m extrusion (one quad per
+  segment) with a pale top line from z≈13.6, inner wall faint, political/water border dashed, the strip as a faint floor,
+  memorial points by kind with labels (declutter order 1) and cards; tapping the line gives a Berlin Wall card.
+- Overpass answered 504 once (transient; it worked 20 s later). The connector keeps last week's memorials when Overpass
+  fails and still serves the WFS course.
+- **Near me** (`ui/nearby.ts`, `ui/nearby-pick.ts`, `ui/nearby.css`), in the More menu ("What’s near me"). Browser
+  geolocation; without it (denied/timeout/unsupported) or outside Berlin it uses the map centre and says so. Shows the
+  weather, the 3 nearest stations (a U/S/regional station is swapped in if none of the 3 has one) with their next 3
+  departures (transit worker `search`/`departures`, refreshed every 30 s), nearest bikes/scooters, food open now, the
+  nearest landmark with its Wikipedia lead, and a Wall memorial if that layer is loaded. Rows come from the layers' own
+  caches via a new optional `LayerController.nearby(lon, lat, limit)` (implemented in bikes, sharing, food, landmarks,
+  wall). Tap a station → its departures board; tap anything else → its card (its layer is switched on) and the map flies
+  there. Phone: 52 % bottom sheet (tap the handle for 86 %), hidden while a card is open and restored when it closes.
+- **Aerial photos 1953** (`layers/feeds/wall-aerial.ts`, off by default, City group): Geoportal Berlin WMS
+  `luftbild_1953_22`, layer `c_luftbilder_1953_22_raster` (dl-de/zero-2.0), as a MapLibre raster source (greyscale,
+  85 % from z13, under the 3D buildings); the Wall line card points to it. Checked the catalogue for something closer to
+  1989: the 1984/1985/1989/1990/1991 flights (`luftbild_1989_04`, `luftbild_1989_10`, `luftbild_1990_12`, …) are only
+  footprint/photo-centre indexes in the WMS, no imagery; the only pre-2002 raster mosaics are 1928 (sparse) and 1953;
+  orthophotos start in 2002. Tiles come straight from gdi.berlin.de (like the base map); if that load matters, proxy
+  and cache them in the Worker. No opacity slider yet.
+- Needs a server restart/redeploy to serve `/api/feeds/berlin-wall` (new connector in the generated feed registry).
+
+## Real traffic data (Dec 2026)
+What exists, verified with real requests on 2026-12-14 (~01:40 Berlin):
+- **LIVE: VIZ "Verkehrslage" (level of service per directed road section)** — `api.viz.berlin.de/geoserver/mdh/ows`
+  WFS layer `mdh:vmzlos-step` (found via the Masterportal config behind viz.berlin.de/verkehr-in-berlin/verkehrslage).
+  ~19,600 sections, 18,372 inside Berlin, fields `los` (3 free, 2 heavy/zähflüssig, 1 slow/stockend, 0 jam, 7 closed),
+  `speedavg`, `freeflowspeed`, `strkat_1`. Values changed between two fetches 2 min apart (11k of 19k sections), so it
+  is live (~1–2 min). No timestamp field: we track "last changed" ourselves. Data basis VMZ Berlin / HERE; the CSW
+  record says "no access restrictions" but names **no licence** → see Needs human. Note: `/geoserver/mdh/wfs` is 403,
+  `/ows` works. `mdh:los-vmz` / `mdh:inrixosm` (INRIX) exist but all values are null.
+- **Static: Verkehrsmengen DTVw 2023** — `gdi.berlin.de/services/wfs/verkehrsmengen_2023`, `dtvw2023kfz`: 8,337 links,
+  `str_name`, `dtvw_kfz` (Mon–Thu vehicles / 24 h, both directions). Licence dl-de/zero-2.0 (from GetCapabilities).
+- **Detectors (Verkehrsdetektion) are NOT live**: the SensorThings server `api.viz.berlin.de/FROST-Server-TEU`
+  (276 counting sites, 5-min/hour streams) has no observation after 2025-07-01; the archive
+  `mdhopendata.blob.core.windows.net/verkehrsdetektion` (linked from api.viz.berlin.de/daten/verkehrsdetektion) has
+  monthly hourly CSVs only up to 2025-06. WFS `mdh:teudtv` / `mdh:teustandorte` give yearly DTV per site (unused).
+  `daten.berlin.de` still 403 from this sandbox (not needed).
+
+Built:
+- `server/src/feeds/viz-traffic.ts`: `viz-traffic-net` (daily, cached in the store): section geometry (delta-encoded
+  1e-5°) + per-section name/DTVw from the nearest parallel DTVw link (≤ 25 m; 14,973 of 18,372 matched) — 1.24 MB JSON,
+  ~390 kB gzipped, downloaded once by the browser. `viz-traffic` (every 3 min, CSV without geometry, ~140 kB gz
+  upstream): one LOS char + one speed per section aligned with the network, ~73 kB JSON / 16 kB gz. If upstream gids
+  stop matching, the network is rebuilt at once (max once an hour). Shared types/codec/index: `shared/traffic.ts`.
+- `traffic.ts`: glow along every section by live LOS (free faint green → heavy yellow-green → slow amber → jam red,
+  closed magenta; slow/jam get a pulsing core), visible from z9.5, pickable: card with road name, LOS, live speed vs
+  free flow, "measured" time, yearly DTVw, direction. Cars stay simulated but each OSM road piece is matched to the live
+  section per direction (≤ 20 m, heading within 45°; results cached per edge key): cars/km = DTVw × time-of-day share /
+  2 / live speed (k = q/v, capped at 120/lane/km), cars drive at the live speed, none spawn on closed sections. Roads
+  without a match use the old class-based simulation. HUD: "Live (N road sections) + simulated cars" while the feed is
+  fresh, otherwise "Simulated" with the DTVw baseline glow. Debug: `__traffic.stats()`, `__traffic.nearest('0')`.
+- Needs a server restart / redeploy (new connectors in the generated feed registry).
+- Follow-up (same day, ~02:40 Berlin): re-tested the connectors with tsx against the real upstream (network rebuilt
+  in 2.5 s: 18,372 sections, 14,973 with a DTVw link out of 8,303; live: 16,281 free, 1,610 heavy, 170 slow, 7 jam,
+  212 closed, 92 without value). Browser test (frozen build, endpoints served from that connector output): HUD "Live
+  (18,280 road sections) + simulated cars", card e.g. "Werderscher Markt · Slow, stop-and-go · 24 km/h, free flow
+  50 km/h · 6,000 vehicles per weekday". Changes: the card says "Live as of" (when our server last saw a value
+  change; the feed has no timestamp) instead of "Measured"; if the server keeps fetching but no section changed for
+  30 min, the layer treats the feed as frozen and falls back to the DTVw baseline ("Simulated", with the reason).
+  Licence: see Needs human 3 (VIZ Impressum: public reuse needs consent unless official Land Berlin information).
+
 ## pages.dev front door (Dec 2026)
 
 Goal: a nicer public URL, living-berlin.pages.dev. A Pages project can't run the Hub Durable Object, so the app stays
@@ -302,3 +419,245 @@ only caches feeds.
 
 Cost: every request is also a Pages Function invocation (free plan: 100k/day, shared with Workers), so a visit counts
 roughly twice. A custom domain on the Worker avoids that and enables edge caching.
+
+## Polish: link previews, shareable camera, provenance, keys, ambient mode, plane easing, licences (Dec 2026)
+Ported from Living Boston (MIT; header comments credit it where code follows it closely).
+- **Link previews**: Open Graph + Twitter card tags in `web/index.html`; `web/public/social.jpg` (1200×630, < 300 KB),
+  made by `tools/social.mjs <still.png>` from a Playwright still of the real app (night over Mitte, interface hidden with
+  H). `og:url`, `og:image` and `twitter:image` are absolute (`https://living-berlin.pages.dev/…`, Facebook/LinkedIn/
+  Slack ignore relative ones), plus a canonical link; change them if the public URL moves. The Vite build copies
+  `social.jpg` to the site root (checked in a build).
+- **Shareable camera** (`web/src/ui/permalink.ts`): `#lat,lon,zoom,bearing,pitch`, read before the map is created,
+  rewritten with `history.replaceState` 0.7 s after `moveend`; not while following or in ambient mode (fly-through and
+  follow move the camera every frame, so the debounce never fires then anyway). MapLibre's own `hash: true` is off;
+  its old `#zoom/lat/lon/bearing/pitch` links still open. A pasted hash in an open tab flies there. Tests: `tests/permalink.test.ts`.
+- **Provenance**: `Selection.basis` (`observed | estimated | scheduled | simulated`) + `Selection.asOf` (ms epoch);
+  the card shows a chip "Estimated · 12 s ago" (`ui/card.ts`, styles in `ui/polish.css`). Set in: transit (always
+  estimated: timetable + GTFS-RT, and the BVG/HAFAS radar positions are HAFAS estimates, not GPS), aircraft (observed,
+  age of the fix), bikes + sharing (observed), rivers + air (observed, measurement time), space (estimated from orbital
+  elements), food + markets (scheduled: listed hours). Landmarks have none (reference data). Not yet set by layers owned
+  by other sessions: traffic (simulated / observed for VIZ sections), trees, buildings3d, viewpoints. Wall and
+  wall-aerial are historical reference data (no chip, like landmarks); stations open the departures board, no card.
+  Credits panel: "Independent project. Not affiliated with …" + link to DATA_LICENSES.md.
+- **Keys**: `M` ambient, `H` hide the interface (the map attribution stays), both in the `?` list; typing in inputs
+  is untouched (the HUD handler already skips INPUT/TEXTAREA).
+- **Ambient mode** (`ui/ambient.ts`, `M` or More → Ambient mode): HUD fades out, fullscreen if allowed; every 25–31 s
+  one shot: follow a U-Bahn/S-Bahn/tram near Mitte (the normal follow cam + slow bearing drift), track a plane below
+  4.5 km within 26 km, or orbit a camera preset; caption bottom-left (kicker, title, subtitle refreshed each second).
+  Any key/click/tap/scroll ends it. `ambientActive()` keeps the URL hash quiet.
+- **Planes** (`layers/feeds/aircraft.ts`): no more glide-then-dead-reckon. The drawn plane flies on at its reported
+  speed and is pulled toward fix + velocity × age with 1 − e^(−1.6·dt) (Living Boston `fleet.ts`); heading and height
+  ease too; snaps only when > 6 km off or invisible. The age is capped at 25 s with a fast (keyed, 15 s) feed. Without
+  a key fixes are 180 s apart, so the cap there is one interval + 15 s (≤ 195 s): a 25 s cap would park every plane
+  in mid-air for 2.5 min and then jump it 30 km. After the cap the plane settles on its target ("held at the last
+  estimate" in the card). Aircraft also got `selectionFor(hex)` (ambient mode uses it).
+- **DATA_LICENSES.md** at the repo root, linked from the README and the credits panel.
+
+## Guided tours, viewpoints & sunset (Dec 2026)
+- **Tours** (rail → More → "Tours & viewpoints"): Berlin Wall & Cold War, Museum Island & Mitte, Kreuzberg & the
+  Spree, Tiergarten to Kurfürstendamm (4–6 stops each, data in `shared/tours.ts`). Each stop: a slow cinematic flight
+  to a per-stop shot (zoom/pitch/bearing), then a gentle orbit while reading (pauses 6 s after a touch); the Wikipedia
+  lead (first sentences) + page image + "More on Wikipedia"; Prev / Auto (28 s per stop, progress bar) / Next,
+  ←/→ keys, Esc closes (the tour keeps its place; reopening resumes). Route + numbered stops drawn on the map.
+- **How to get to the next stop**: under ~900 m it says "Walk about N min". Otherwise the transit worker's `search('', near)`
+  for both stops → `rankRides` (direct lines serving a station ≤ 700 m from each stop, scored by walk + wait + ride) →
+  `line()` for the direction and number of stops → `departures()` for the next departure in that direction (headsign =
+  terminus or any stop after the target, so short-turn trips count). Lines with no departure in 90 min are skipped in
+  favour of one that runs (night); a tap opens that station's live board. Refreshes every 30 s.
+- **Viewpoints** (`layers/feeds/viewpoints.ts`, group City, on by default): Fernsehturm, Klunkerkranich, Siegessäule,
+  Panoramapunkt, Reichstag dome, Teufelsberg, Oberbaumbrücke, Park am Gleisdreieck. A tap (or the list in the tours
+  panel) opens the viewpoint card: "Sunset in 23 min" / "Golden hour now" / "Twilight now" / "Sunrise 08:12" from
+  `map/sun.ts` (same code as the lighting; sunrise/sunset = −0.833°, golden hour < 6°, checked against the almanac for
+  14 Dec: 08:11 / 15:53 within 5 min), indicative hours from OSM `opening_hours`, and **Look from here**:
+  `map.calculateCameraOptionsFromCameraLngLatAltRotation` puts the camera at the viewing height (TV tower 203 m) looking
+  along a curated bearing towards the skyline, pitch 77°.
+- **Text source**: new connector `server/src/feeds/tour-wiki.ts` → `/api/feeds/wikipedia-tours` (25 Wikipedia REST
+  summaries, sequential with 350 ms pauses, weekly cache in the store, retries 429). Browsers never call Wikipedia's API;
+  thumbnails load from thumb/upload.wikimedia.org, each with a "Photo: Wikimedia" link to its file page (author and
+  licence). Logos are dropped (Fernsehturm, Jewish Museum have a logo as page image). Klunkerkranich has no article:
+  one factual line and its OSM position.
+- **Wrangler/Node must be restarted** (and `npm run gen`, which `dev`/`build`/`test` run anyway) to pick up the new feed.
+- Credits: the connector's attribution (Wikipedia CC BY-SA 4.0, photo licences on file pages) + STATIC_CREDITS
+  "Viewpoint opening hours: © OpenStreetMap contributors (ODbL), indicative only".
+- Headless note: in this sandbox's Chromium, thumb.wikimedia.org images were sometimes blocked (ERR_BLOCKED_BY_ORB,
+  likely a rate-limit page); the panel then just shows no photo.
+- **Wall tour → Wall layer**: `Tour.layer` (only the Wall tour: `'wall'`). Starting it switches the Berlin Wall layer on
+  (leaving a focus view first); ending the tour or starting another switches it off again, but only if the tour turned it on.
+- Night: when the next departure is further away than the walk, "Walk about N min, quicker than waiting" comes first.
+- Viewpoint sun line is a countdown both ways ("Sunset in 4 h 10 min" / "Sunrise in 5 h 22 min") with clock times below.
+- Desktop: the layers column is hidden (CSS `:has`) while the tours panel is open, so the panels don't stack.
+- Pure helpers live in `web/src/ui/tour-data.ts`: the earlier `web/src/data/tours.ts` was **git-ignored** (`data/`).
+- Verified (14 Dec, 02:45 local, against wrangler :8790 which already serves `/api/feeds/wikipedia-tours`): Wall tour
+  switches the layer on, transit hints from the live timetable (S1 Nordbahnhof → Friedrichstr.), Fernsehturm card +
+  Look from here (203 m), 0 browser requests to Wikipedia's API, no console errors, desktop + phone.
+
+## Official 3D buildings, Mitte pilot (LoD2, Dec 2026)
+
+Pilot only (roadmap item stays unchecked). Layer "Official 3D buildings" (group City, on by default):
+`web/src/layers/feeds/buildings3d.ts`. Builder: `tools/build-buildings3d.ts` (`npm run build-buildings3d`). Tests:
+`tests/buildings3d.test.ts`.
+
+- **Source:** "3D-Gebäudemodelle im Level of Detail 2 (LoD 2)", SenSBW Berlin, ATOM feed
+  `https://gdi.berlin.de/data/a_lod2/atom/` (925 tiles of 1 × 1 km, `LoD2_<E km>_<N km>.zip`, CityGML 1.0, EPSG:25833 +
+  DHHN2016, **dl-de/zero-2.0**, credited in STATIC_CREDITS). Untextured, and the roofs are generalised standard forms.
+  **Textured model:** only through the "Berlin 3D-Downloadportal" (businesslocationcenter.de/berlin3d-downloadportal),
+  which showed "Wartungsarbeiten … steht derzeit nicht zur Verfügung" on 2026-12-14. The GDI catalogue (CSW) has no
+  other mesh or texture dataset. Not usable for now.
+- **Pipeline** (pure Node, no native tools, ~2–3 min, about 110 MB of downloads, about 2.5 MB output):
+  1. OpenFreeMap z13/z14 building features around the bbox → which OSM features to hide (a feature is hidden when
+     ≥ 50 % of its area lies inside the pilot bbox `13.372,52.5115 – 13.4165,52.5255`). LoD2 buildings follow that split,
+     so there are no doubled or missing buildings at the edge.
+  2. Download the 24 km tiles (~4.6 MB zip each, ~55 MB XML), parse Wall/Roof/Ground surfaces (Closure surfaces skipped;
+     bridges, function 53001_*, skipped), drop each building to its own lowest ground vertex (the map has no terrain).
+  3. Earcut per planar polygon (with holes), flat normals, exact UTM33→WGS84 (Krüger) → metres around each km tile's
+     centre, quantised Int16 at 1/32 m; per vertex: normal + kind (wall/flat/pitched), seed, height, landmark material.
+  4. One `<E>_<N>.bin.gz` per tile + `index.json` (counts, origins, the OSM ids to hide); raw zips deleted.
+  Landmarks: Fernsehturm (LoD2 is an 18 m stub → lathe of the real profile with sphere and antenna), Berliner Dom
+  (drum + copper dome + lantern added), Reichstag glass dome added (lit at night), Brandenburger Tor
+  (sandstone/copper), Rotes Rathaus (brick). Ids are cadastral gml:ids.
+- **Result:** 19 tiles, 5,170 buildings, 259k triangles, **2.47 MB gzip** (raw XML ~1 GB). Renders as 19 draw calls of one small custom deck.gl
+  layer (METER_OFFSETS), lit with MapLibre's fill-extrusion formula from `map.getLight()` (same sun azimuth, colour and
+  intensity, vertical gradient). By night it copies MapLibre's pattern path (unlit navy walls + procedural lit windows,
+  floodlit landmarks). OSM `building-3d`/`building-roof` get a `['!', ['match', ['id'], ids…]]` filter while the layer
+  is on (reversible, idempotent; `building-ao` contact shadows stay). Ground-aligned, no z-fighting (OSM hidden).
+- **Gotchas:** (1) `vite preview` proxies `/data` to `VITE_API`, so files placed under the frozen build's `data/` are
+  never served. For local tests, serve `data/buildings3d` in front of the API (a tiny proxy) or stage into `dist/data`.
+  (2) A host without the tiles answers `index.json` with the SPA's index.html; the layer now says "Not built on this
+  server: OSM extrusions shown" instead of "offline · 3D model unavailable". (3) The OSM hide list uses
+  OpenFreeMap feature ids, which can change when OpenFreeMap re-renders the planet (weekly). After that some pilot
+  blocks may show both models until the tiles are rebuilt, so rebuild together with the GTFS (weekly).
+  (4) `earcut`, `pbf`, `@mapbox/vector-tile` are used through maplibre-gl's dependencies, not listed in package.json.
+- **Production build:** `data/` is gitignored, so Cloudflare's build has no tiles unless it makes them. Build command:
+  `npm run build-gtfs && (npm run build-buildings3d || true) && npm run build` (stage-data copies `data/buildings3d` into
+  `dist/data/buildings3d`). The `|| true` keeps a deploy going if gdi.berlin.de is down; the layer then falls back to OSM.
+  For CI (`.github/workflows/ci.yml`) add the same step before `npm run build`. Alternative: commit the 2.5 MB output
+  under a tracked folder and point `BUILDINGS3D_DIR` at it (no network at build, but the OSM ids go stale, see (3)).
+- **Scaling to all of Berlin (Needs human decision):** 925 tiles ≈ 4.3 GB zips / ~45 GB XML to stream (one tile at a
+  time, ~5 s each → ~80 min, fine for a weekly CI job, too slow for every Cloudflare build). Output is about 480 B per
+  building × ~550k buildings ≈ **150–270 MB gzip** in ~900 files. That fits Workers static assets (≤ 25 MiB per file,
+  20k files), but R2 behind the Worker (or a custom domain) is the better home: cache headers, no re-upload per deploy.
+  Client work needed: load km tiles by view (≈ 3–9 tiles near the camera), a far LOD (keep OSM extrusions or a
+  prism-only LoD1 beyond ~2 km), and hide OSM by the extent of the loaded tiles instead of an id list (an id `match` with ~100k
+  ids is too big). Optional ~30–40 % smaller tiles with Living Boston's delta + zigzag + byte-plane codec
+  (`tools/bake/codec.py`, MIT) before gzip.
+
+## Streets that look like streets (Dec 2026)
+
+Complaint: roads looked like OSM's yellow/white highway lines. Road drawing now lives in `web/src/map/roads.ts`
+(`buildRoadLayers(palette)` → `under` / `streets` / `labels`, spliced into `layers.ts`):
+- **Real widths.** From z13.5 every width is in metres at Berlin's latitude (`px/m = 2^z / 47652`, exponential
+  base-2 zoom interpolation, so streets scale with the buildings). Carriageway kerb to kerb: motorway 25 m, trunk 22,
+  primary 18, secondary 14, tertiary 11, residential 8, service 4.5 (driveways/alleys 3.2); a one-way major road is
+  taken as one half of a dual carriageway (motorway 15, primary 11, ...). Sidewalks (the casing) 1.4–4.5 m per side.
+- **Materials.** Asphalt grey per class from the palette (warm light grey by day, near-black slate at night, it
+  relights and gets wetter/snowier with `applyWeather`); a lighter sidewalk casing and a thin kerb line; white lane
+  edges, dashed centre lines and motorway lane dividers fade in from z16–16.3; pedestrian areas and footways in pale
+  paving, cycle tracks reddish, steps in kerb stone; tram tracks (OMT `transit/tram`, present in the tiles) as a pair of
+  steel-grey rails at 1.435 m gauge from z15; bridges get a deck fill (`class=bridge` polygons), a blurred drop shadow
+  and are drawn again on top; tunnels are a faded dashed ghost. Night: warm lamp light pooled on the asphalt
+  (`road-lamp`/`bridge-lamp`, hidden in focus views) plus the old zoomed-out sodium glow.
+- **Zoomed out (< z13)** only a quiet network colour (`roadLowMajor`/`roadLowMinor`), sub-pixel to ~2 px wide, so the
+  transit lines stay the hero; colours cross-fade to asphalt between z12.8 and z14.6.
+- Labels: minor streets from z16, pedestrian streets from z17, bigger roads first (`symbol-sort-key`); day street ink a
+  bit darker for contrast on grey asphalt.
+- Order is unchanged: all road layers sit below the building layers and below deck (transit uses `beforeId` = first
+  symbol layer). Layer count is about the same as before (22 vs 20); `*_construction` classes are still not drawn.
+- New palette keys: `roadLowMajor/roadLowMinor/roadCycle/casingLow/kerb/roadMark/roadMarkOpacity/tramRail/bridgeShadow`
+  (also muted in `focus.ts`). `applyBerlinTheme` now detects our style by `road-fill`.
+- Checked: style validates (style-spec `validateStyleMin`) for night/dusk/golden/day; before/after screenshots at
+  Alexanderplatz z17, Unter den Linden z16, Bergmannkiez z18, Karl-Marx-Allee z17.5, overview z12, day and night.
+  Render time in headless SwiftShader was within noise of the old roads (A/B build of the same tree).
+
+## Trees from Baumbestand Berlin (Dec 2026)
+
+- **Data**: WFS `https://gdi.berlin.de/services/wfs/baumbestand`, layers `strassenbaeume` + `anlagenbaeume`,
+  Datenlizenz Deutschland – Zero 2.0. `npm run build-trees` (`tools/build-trees.ts`) pages through both as gzipped
+  CSV (only the 10 columns we use, `SORTBY=gisid`, 50k rows/page, 1.5 s pause): ~20 requests, **~27 MB download,
+  ~80 s**, nothing raw is kept. EPSG:25833 → 4326 with our own UTM inverse (`shared/trees.ts`, < 1 cm vs the server's
+  own transform). Result 14 Dec: **962,544 trees, 917 species** (deciduous 895k, conifer 52k, larch-type 2.5k).
+- **Tiles**: `data/trees/` = `index.json` (62 kB: grid, species table, per-tile counts) + **520 gzip tiles,
+  7.4 MB total, largest 84 kB** (fixed grid 0.02° × 0.0125°, ≈ 1.4 km; 10 bytes/tree struct-of-arrays, format in
+  `shared/trees.ts`). `tools/stage-data.mjs` copies them to `dist/data/trees/`; without them the layer says
+  "Tree data not available" and nothing else breaks. `data/` is git-ignored, so tiles are **not committed**.
+- **Layer** (`web/src/layers/feeds/trees.ts`, group Nature): from zoom 13.8 (fade-in to 14.2) it loads only the ≤ 20
+  tiles in view within ~3 km of the centre (≤ 4 parallel, LRU of 64). Instanced `SimpleMeshLayer`s per tile: trunk
+  (from z14.6) + round crown (broadleaf) or tiered cone (conifer), sized by real height / crown diameter / girth (with
+  estimates when missing), low-poly LOD below z15.6, flat shading baked into vertex colours (`material: false`).
+  Colours follow the date in Berlin: in December broadleaf crowns are see-through bare twigs, conifers stay green,
+  larch/dawn redwood bare; dimmed at night with the theme's daylight. Hover = species label; tap = card (German +
+  botanical name, planted year + age, height, crown, girth, street/park tree, source) via `select`/`setSelected`.
+- **Perf**: tile decode + instance buffers 1–75 ms per tile (once); `deckLayers()` < 0.4 ms per frame; 9 tiles ≈ 33.5k
+  trees ≈ 27 draw calls, ~1 M triangles at z15.4. In headless SwiftShader (CPU rendering, loaded machine) the frame
+  rate dropped from 1.1 to 0.8 fps with trees on (~30 %); not measurable on a real GPU here.
+- **Production build**: the Cloudflare Workers build command must become
+  `npm run build-gtfs && npm run build-trees && npm run build` (Workers Builds keep no cache of `data/`, so that is one
+  full WFS download per deploy: fine for occasional deploys, the WFS is built for bulk downloads, but wasteful).
+  The GitHub Actions deploy caches `data/trees` per month and runs `npm run build-trees -- --max-age-days 30`, so
+  it downloads about once a month. The data set changes a few times a year; monthly is plenty.
+
+## Landmark photos (Wikimedia Commons), 14 Dec 2026
+
+- **What**: landmark cards (museums, churches, monuments, palaces …) show the place's main photo at the top, with
+  "Photo: <author>, <licence> via Wikimedia Commons" under it (author → file page, licence → licence deed).
+- **Server**: `server/src/feeds/city-landmarks.ts` gets `photo` (and `website`, Wikidata P856) per landmark from a new
+  helper `server/src/feeds/_commons.ts` (reusable by other feeds, e.g. tours): one small SPARQL query
+  (`VALUES` of the ~180 picked Q-ids → P18 image + P856) and Commons `action=query&prop=imageinfo&iiprop=url|extmetadata`
+  in POST batches of 50 titles (`maxlag=5`, 429/503 + Retry-After honoured, 1 s between batches). Budget: **1 SPARQL +
+  4 Commons requests per week**, inside the existing weekly rebuild. Caches built before photos existed (no
+  `photosAt`) get a photo-only pass at the next check, at most every 6 h until it succeeds; a failed photo pass keeps last
+  week's photos and never fails the feed.
+- **Licences**: only CC0, public domain, CC BY, CC BY-SA (`extmetadata.License`/`LicenseShortName`, `NonFree` ≠ true).
+  Live run: 180 landmarks, 180 with a P18 image, **158 free photos** (CC BY-SA 115 [3.0: 63, 4.0: 40, 3.0 DE: 6, 2.0: 3 …],
+  CC BY 21, public domain 17, CC0 5). Skipped 22: 19 Free Art License (FAL), 2 Commons "Attribution", 1 GFDL-only (all
+  free, just not on the agreed list; adding FAL would cover e.g. Neue Nationalgalerie, Philharmonie, Bebelplatz).
+  Museums: 47 of 49 have a photo. Author HTML is stripped to plain text (drops "No machine-readable author provided …
+  assumed", "Photograph by", wiki signatures; "unknown author" if Commons has none: 2 files).
+- **Thumbnail width 500 px, not 640**: upload/thumb.wikimedia.org only render the standard thumbnail steps
+  (…, 330, 500, 960, …); a 640 px URL answers **HTTP 400** (checked). Thumbnails come from `thumb.wikimedia.org`
+  (`utm_*` query stripped). Browsers load only those images, never a Wikimedia API.
+- **Rate limits seen**: the Commons/Wikipedia *action API* answered 429 (`x-envoy-ratelimited`, Retry-After 8) for this
+  sandbox's shared egress IP for ~6 minutes, then 200; SPARQL and the REST API were fine. The connector's retries cover
+  short bursts; a longer block just leaves the photo pass for the next 6-hourly check.
+- **Web**: `Selection.photo` (new optional `CardPhoto` in `web/src/core/types.ts`); `web/src/ui/card.ts` renders it through
+  the new `web/src/ui/card-photo.ts` + `card-photo.css`: fixed 16:9 frame (max 190 px) on desktop, an 11dvh strip
+  (72–104 px, ≈29 % of the 38dvh sheet) on phones, shimmer while loading, `loading=lazy`, `decoding=async`,
+  `referrerpolicy=no-referrer`; a failed image removes frame and credit. Museums: their top light is slightly larger (they
+  already have their own amber colour); a "Website" row appears where Wikidata has one (100 of 180). Opening hours
+  (P3025) skipped: almost never set.
+- **Credits**: STATIC_CREDITS line "Landmark photos: Wikimedia Commons …", DATA_LICENSES.md row.
+- **Wrangler/Node must be rebuilt/restarted** to serve photos from `/api/feeds/wikidata-landmarks` (the browser test
+  served the connector's live output via Playwright `page.route`).
+
+## Far skyline: city-wide buildings below z14 (Dec 2026)
+- **Problem**: buildings vanished when zooming out below z13 (OpenFreeMap's `building` layer starts at z13). Worse:
+  OpenFreeMap's **z13 building tiles are one merged multipolygon per tile with no attributes**, so between z13 and
+  z14 every OSM building rendered as a flat 10 m block (`coalesce(render_height, 10)`); real heights only arrive with
+  the z14 tiles.
+- **Fix** (`web/src/map/far-buildings.ts`, layer `building-far`, GeoJSON source `far-buildings`): one generalised
+  copy of all Berlin buildings, z9.5–14.3, full opacity 10.2–13.9 and cross-fading into `building-3d` over 13.9–14.3.
+  `building-3d` now starts at **z14** (opacity 0 → 1 over 14–14.25, full height at once instead of the old 13→13.4
+  "grow" ramp). Same colours / lit variants / night windows pattern (the layer comes out of `buildLayers`, so
+  applyTimeOfDay and the focus views theme it; `setFarHiddenArea(map, bbox)` hides it where another 3D model, e.g. the
+  LoD2 pilot, replaces the OSM buildings).
+- **Data**: `npm run build-far-buildings` (tools/build-far-buildings.ts) fetches the z13 (~240) and z14 (~830)
+  OpenFreeMap tiles over the Berlin bbox sequentially with a pause (cached in `data/far-buildings-cache/<version>/`),
+  takes Planetiler's merged z13 outlines as "blocks", gives each block the area-weighted median height of the z14
+  buildings standing in it, keeps buildings clearly taller than their block (towers, spires, Fernsehturm parts) as
+  their own extrusion, snaps to a 3 m grid (towers 1 m), drops tiny low footprints and small courtyards. Result:
+  ~65k extrusions, ~0.9 M vertices, **1.3 MB gzip** binary (format in shared/far-buildings.ts).
+- **Committed asset**: `web/src/assets/far-buildings.bin.gz`, imported with `?url`, so Vite ships it content-hashed
+  under `/assets/` (immutable cache), and it works the same in `vite dev`, preview, the Node server and the Worker:
+  no staging, no deploy-time build, no new host. Rebuild occasionally (OSM changes slowly) and commit the new file.
+  The client fetches it once the map is idle after first load (or at once if the view starts zoomed out), so it
+  doesn't compete with the first paint; decode + setData ~0.3 s.
+- Attribution: OSM / OpenFreeMap / OpenMapTiles is already on the vector source (MapLibre attribution control).
+
+## BER airport on the map (Dec 2026)
+- `web/src/map/airport.ts` (themed via `buildLayers`): runways as 60 m concrete strips (wider when zoomed far out),
+  23 m taxiways, concrete aprons, airfield tint; from z12.5 threshold piano keys, touchdown-zone and aiming-point
+  marks, edge lines, dashed centreline, designators (06L/24R, 06R/24L) painted on the tarmac; yellow taxi centrelines
+  from z14.5; at night green threshold lights, edge lights every 60 m, 900 m approach-light lines with crossbars and a
+  sodium glow over the aprons; "BER Airport" label from z8 (OpenMapTiles `aerodrome_label`, iata).
+- Markings/lights are laid along the real OSM runway centrelines by `npm run build-airport` (tools/build-airport.ts,
+  4 cached z12 tiles) into `web/src/assets/airport-ber.json` (~70 KB, committed, bundled). Terminal/hangar buildings
+  come from the OSM building tiles (far skyline below z14, `building-3d` above).

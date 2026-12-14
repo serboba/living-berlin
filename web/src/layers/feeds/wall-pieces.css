@@ -1,0 +1,38 @@
+/* Wall pieces: walk planner panel (wall-pieces.ts), plus two small shared bits it relies on:
+   card footer actions (Selection.actions) and layer presets in the Layers sheet (LayerController.presets). */
+.lb-card-actions { display: contents; }
+.lb-card-foot .lb-btn[aria-pressed='true'] { background: rgba(255, 92, 178, 0.22); border-color: rgba(255, 92, 178, 0.7); }
+
+.lb-presets { display: grid; gap: 6px; padding: 0 12px 10px 12px; }
+.lb-preset { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--lb-ink-2, #c9d1e0); }
+.lb-preset .lb-switch--mini { flex: none; }
+
+.lb-wallwalk {
+  position: fixed; z-index: 40; right: 16px; top: 76px; width: min(380px, calc(100vw - 24px));
+  max-height: calc(100vh - 110px); display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 14px 12px; border-radius: 16px; color: var(--lb-ink, #eef2fa);
+  background: var(--lb-glass, rgba(12, 18, 30, 0.86)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); font-size: 13px;
+}
+.lb-wallwalk[hidden] { display: none; }
+.lb-ww-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.lb-ww-head h2 { margin: 0; font-size: 16px; letter-spacing: 0.02em; }
+.lb-ww-sub, .lb-ww-note { margin: 2px 0 0; opacity: 0.72; font-size: 12px; }
+.lb-ww-tools, .lb-ww-links { display: flex; gap: 6px; flex-wrap: wrap; }
+.lb-ww-links a { text-decoration: none; }
+.lb-ww-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1 1 auto; min-height: 80px; border-top: 1px solid rgba(255,255,255,0.08); border-bottom: 1px solid rgba(255,255,255,0.08); }
+.lb-ww-list li { display: grid; grid-template-columns: 20px 18px 1fr auto; align-items: center; gap: 6px; padding: 6px 2px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.lb-ww-list li.is-on { background: rgba(199, 201, 206, 0.08); }
+.lb-ww-list input { accent-color: #c7c9ce; width: 16px; height: 16px; }
+.lb-ww-n { font-weight: 800; font-size: 12px; text-align: center; color: #fff; }
+.lb-ww-text { display: flex; flex-direction: column; min-width: 0; }
+.lb-ww-name { all: unset; cursor: pointer; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-ww-name:hover, .lb-ww-name:focus-visible { text-decoration: underline; }
+.lb-ww-meta { font-size: 11.5px; opacity: 0.65; }
+.lb-ww-dist { font-size: 11.5px; opacity: 0.8; white-space: nowrap; }
+.lb-ww-sum { margin: 0; font-weight: 600; }
+:root[data-lb-mode='day'] .lb-wallwalk { color: #1b2030; background: rgba(250, 251, 253, 0.9); border-color: rgba(0,0,0,0.08); }
+:root[data-lb-mode='day'] .lb-ww-n { color: #1b2030; }
+@media (max-width: 699px) {
+  .lb-wallwalk { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 62vh; }
+}

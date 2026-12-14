@@ -11,6 +11,9 @@
     "test": "npm run gen && vitest run",
     "build-gtfs": "tsx tools/build-gtfs.ts",
     "build-trees": "tsx tools/build-trees.ts",
+    "build-buildings3d": "tsx tools/build-buildings3d.ts",
+    "build-far-buildings": "tsx tools/build-far-buildings.ts",
+    "build-airport": "tsx tools/build-airport.ts",
     "gen": "tsx tools/gen-feed-registry.ts",
     "dev:cf": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy"

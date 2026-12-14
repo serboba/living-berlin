@@ -7,6 +7,7 @@ import type { LayerSpecification } from 'maplibre-gl';
 import type { FocusId } from '../core/focus.ts';
 import { appliedTheme, styleKey } from './berlinStyle.ts';
 import { buildLayers } from './layers.ts';
+import { FAR_LAYER, farOpacity } from './far-buildings.ts';
 import { desaturate, mix, type Palette } from './palette.ts';
 
 type Spec = LayerSpecification & { paint?: Record<string, unknown>; layout?: Record<string, unknown> };
@@ -19,9 +20,12 @@ const DAY = { ground: '#d9dbde', water: '#a9b9c6', road: '#eceef0', building: '#
 function overrides(daylight: number): Record<string, Record<string, unknown>> {
   return {
     'building-3d': { 'fill-extrusion-opacity': 0.4 + 0.1 * daylight, 'fill-extrusion-vertical-gradient': false },
+    [FAR_LAYER]: { 'fill-extrusion-opacity': farOpacity(0.4 + 0.1 * daylight), 'fill-extrusion-vertical-gradient': false },
     'building-roof': { visibility: 'none' },
     'building-ao': { visibility: 'none' },
     'road-glow': { visibility: 'none' },
+    'road-lamp': { visibility: 'none' },
+    'bridge-lamp': { visibility: 'none' },
     'rail': { 'line-opacity': 0.25 },
     'rail-ties': { 'line-opacity': 0 },
     'water-edge': { 'line-opacity': 0.3 },
@@ -50,7 +54,9 @@ export function focusPalette(p: Palette, daylight: number): Palette {
     water: mute(p.water, tone.water, 0.6), waterEdge: mute(p.waterEdge, tone.water, 0.5), waterway: mute(p.waterway, tone.water, 0.6),
     roadMotor: road(p.roadMotor), roadMajor: road(p.roadMajor), roadSecondary: road(p.roadSecondary),
     roadMinor: mute(p.roadMinor, tone.ground, 0.8), roadPath: mute(p.roadPath, tone.ground, 0.85),
-    casing: tone.ground, casingMotor: tone.ground,
+    roadLowMajor: road(p.roadLowMajor), roadLowMinor: mute(p.roadLowMinor, tone.ground, 0.8), roadCycle: mute(p.roadCycle, tone.ground, 0.85),
+    casing: mute(p.casing, tone.ground, 0.85), casingMotor: tone.ground, casingLow: tone.ground, kerb: mute(p.kerb, tone.ground, 0.85),
+    roadMark: tone.road, roadMarkOpacity: p.roadMarkOpacity * 0.25, tramRail: road(p.tramRail), bridgeShadow: tone.ground,
     glowOpacity: 0, rail: road(p.rail),
     bLow: p.bLow.map(bld), bMid: p.bMid.map(bld), bTall: p.bTall.map(bld), bLit: p.bLit.map(bld), litMix: 0, windows: 0, roof: bld(p.roof),
     labelInk: tone.ink, districtInk: tone.ink, streetInk: tone.ink, waterInk: mute(p.waterInk, tone.ink, 0.5), labelHalo: tone.halo,
@@ -88,7 +94,7 @@ export function applyFocus(map: maplibregl.Map, f: FocusId): void {
     // every property the focus may touch, unset on restore when the theme does not set it (e.g. text-opacity);
     // the night windows pattern is dropped in focus and comes back with the theme's building paint
     const paint: Record<string, unknown> = Object.fromEntries(Object.keys(extra[id] ?? {}).map((k) => [k, undefined]));
-    if (id === 'building-3d') paint['fill-extrusion-pattern'] = undefined;
+    if (id === 'building-3d' || id === FAR_LAYER) paint['fill-extrusion-pattern'] = undefined;
     Object.assign(paint, tp, f === 'all' ? {} : extra[id]);
     const vis = paint.visibility ?? layout?.visibility;
     delete paint.visibility;

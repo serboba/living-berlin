@@ -1,0 +1,80 @@
+/* "Near me" card (ui/nearby.ts): a panel on the left on desktop, a bottom sheet on phones (map stays visible above). */
+.lb-near {
+  position: absolute; z-index: 20; pointer-events: auto; left: 16px; top: 16px; width: 372px; max-height: calc(100% - 32px);
+  display: flex; flex-direction: column; overflow: hidden; touch-action: manipulation;
+}
+.lb-near.is-in { animation: lb-pop 0.22s var(--lb-ease); }
+.lb-near-grab { display: none; }
+.lb-near-bar { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 14px; border-bottom: 1px solid var(--lb-line); flex: none; }
+.lb-near-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; flex: none; color: #6fb2ff; background: rgba(66, 156, 255, 0.14); }
+.lb-near-head { flex: 1; min-width: 0; }
+.lb-near-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.2; }
+.lb-near-where { margin: 1px 0 0; font-size: 12px; color: var(--lb-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-near-note { margin: 10px 12px 0 !important; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.4; flex: none;
+  background: color-mix(in srgb, var(--lb-accent) 13%, transparent); border: 1px solid color-mix(in srgb, var(--lb-accent) 26%, transparent); color: var(--lb-text); }
+.lb-near-here { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 10px 12px 0; height: 36px; flex: none; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--lb-line-2); background: rgba(255, 255, 255, 0.06); color: var(--lb-text); font: inherit; font-size: 12.5px; font-weight: 600; }
+.lb-near-here[hidden] { display: none; }
+.lb-near-here .lb-ic { width: 15px; height: 15px; }
+.lb-near-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 12px;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent; touch-action: pan-y;
+}
+
+/* weather */
+.lb-near-wx { display: flex; align-items: center; gap: 10px; margin: 8px 4px 2px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.045); }
+.lb-near-wx-ic { width: 26px; height: 26px; color: var(--lb-soft); }
+.lb-near-wx-t { font-size: 22px; font-weight: 680; font-variant-numeric: tabular-nums; }
+.lb-near-wx-txt { display: flex; flex-direction: column; min-width: 0; font-size: 12.5px; font-weight: 560; }
+
+/* sections and rows */
+.lb-near-h { margin: 0; padding: 12px 8px 4px; font-size: 11.5px; font-weight: 650; color: var(--lb-muted); letter-spacing: 0.02em; text-transform: uppercase; }
+.lb-near-list { display: flex; flex-direction: column; gap: 2px; }
+.lb-near-row {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 11px;
+  background: none; cursor: pointer; text-align: left; color: var(--lb-text); font: inherit;
+}
+.lb-near-row:hover, .lb-near-row:focus-visible { background: rgba(255, 255, 255, 0.07); }
+.lb-near-row:focus-visible { outline-offset: -2px; }
+.lb-near-dot { --c: #fff; flex: none; width: 10px; height: 10px; margin: 4px 2px 0; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
+.lb-near-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lb-near-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; font-weight: 640; }
+.lb-near-name > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lb-near-badges { display: flex; gap: 3px; flex: none; }
+.lb-near-sub { font-size: 12px; color: var(--lb-muted); font-weight: 500; }
+.lb-near-blurb { margin-top: 3px; font-size: 12px; line-height: 1.45; color: var(--lb-soft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.lb-near-dist { flex: none; font-size: 11.5px; color: var(--lb-muted); font-variant-numeric: tabular-nums; white-space: nowrap; padding-top: 2px; }
+.lb-near-empty { margin: 0; padding: 6px 8px; font-size: 12.5px; color: var(--lb-faint); }
+.lb-near-foot { margin: 12px 8px 0; font-size: 11px; color: var(--lb-faint); }
+
+/* departures under a station */
+.lb-near-deps { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.lb-near-dep { display: flex; align-items: center; gap: 7px; font-size: 12.5px; min-height: 20px; }
+.lb-near-dep.is-wait { color: var(--lb-faint); }
+.lb-near-dep .lb-lb { min-width: 2.9em; }
+.lb-near-dep-to { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--lb-soft); }
+.lb-near-dep-in { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; min-width: 3.6em; text-align: right; }
+.lb-near .lb-dep-delay { flex: none; font-size: 11.5px; font-weight: 620; }
+.lb-near .lb-dep-delay.is-ok { color: var(--lb-live); }
+.lb-near .lb-dep-delay.is-warn { color: #ffbf47; }
+.lb-near .lb-dep-delay.is-bad { color: #ff7a70; }
+.lb-near .lb-dep-delay.is-early { color: #8fc4ff; }
+
+@media (max-width: 699px) {
+  .lb-near {
+    position: fixed; left: 0; right: 0; top: auto; bottom: 0; width: auto; z-index: 35;
+    height: 52vh; height: 52dvh; max-height: calc(100dvh - 60px);
+    border-radius: 22px 22px 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom);
+    transition: height 0.28s var(--lb-ease);
+  }
+  .lb-near.is-tall { height: 86vh; height: 86dvh; }
+  .lb-near.is-in { animation: lb-sheet-up 0.3s var(--lb-ease); }
+  .lb-near-grab { display: block; flex: none; height: 16px; width: 100%; border: 0; background: none; position: relative; cursor: pointer; }
+  .lb-near-grab::before { content: ''; position: absolute; left: 50%; top: 6px; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: rgba(255, 255, 255, 0.28); }
+  .lb-near-bar { padding: 2px 10px 8px 12px; }
+  .lb-near-body { padding: 2px 6px 12px; }
+  .lb-near-row { min-height: 48px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .lb-near { position: absolute; left: var(--sl, 8px); top: 8px; bottom: auto; width: min(380px, 46vw); max-height: calc(100% - 16px); height: auto; border-radius: var(--lb-r-panel); }
+}

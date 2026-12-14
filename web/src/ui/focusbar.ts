@@ -22,6 +22,12 @@ export interface RailOptions {
   onTutorial: () => void;
   onCredits: () => void;
   onShortcuts: () => void;
+  /** Guided tours & viewpoints panel (ui/tours.ts). */
+  onTours?: () => void;
+  /** "Near me" card (ui/nearby.ts). */
+  onNearby?: () => void;
+  /** Ambient mode (ui/ambient.ts). */
+  onAmbient?: () => void;
 }
 
 export function createRail(camera: Camera, opts: RailOptions) {
@@ -68,6 +74,9 @@ export function createRail(camera: Camera, opts: RailOptions) {
   const menu = h('div', { class: 'lb-menu lb-glass', id: 'lb-menu', role: 'dialog', 'aria-label': 'More', hidden: true },
     h('div', { class: 'lb-menu-tiles' }, flyBtn, dimBtn, northBtn),
     h('div', { class: 'lb-menu-help' },
+      opts.onNearby ? helpItem('locate', 'What’s near me', opts.onNearby, 'lb-menu-item--near') : null,
+      opts.onTours ? helpItem('tour', 'Tours & viewpoints', opts.onTours, 'lb-menu-item--tours') : null,
+      opts.onAmbient ? helpItem('play', 'Ambient mode', opts.onAmbient, 'lb-menu-item--ambient') : null,
       helpItem('help', 'How it works', opts.onTutorial),
       helpItem('info', 'Data & credits', opts.onCredits),
       helpItem('keyboard', 'Keyboard shortcuts', opts.onShortcuts, 'lb-menu-item--keys')),
