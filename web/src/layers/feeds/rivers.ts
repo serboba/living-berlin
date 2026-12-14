@@ -223,7 +223,7 @@ export default function createRiversLayer(): LayerController {
           getColor: (g) => (dark ? [...colorOf(g), 245] : [15, 45, 70, 240]) as [number, number, number, number],
           outlineWidth: 2, outlineColor: dark ? [6, 14, 24, 210] : [255, 255, 255, 230], fontSettings: { sdf: true },
           getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',
-          parameters: { depthTest: false } as any, updateTriggers: { getColor: `${gen}|${dark}`, getText: gen, getPosition: gen },
+          parameters: { depthCompare: 'always', depthWriteEnabled: false } as any, updateTriggers: { getColor: `${gen}|${dark}`, getText: gen, getPosition: gen },
         }));
       }
       if (locks.length) {
@@ -248,7 +248,7 @@ export default function createRiversLayer(): LayerController {
             getColor: dark ? [225, 245, 255, 230] : [20, 50, 70, 230],
             outlineWidth: 2, outlineColor: dark ? [6, 18, 28, 200] : [255, 255, 255, 220], fontSettings: { sdf: true },
             getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',
-            parameters: { depthTest: false } as any, updateTriggers: { getColor: dark, getOutlineColor: dark },
+            parameters: { depthCompare: 'always', depthWriteEnabled: false } as any, updateTriggers: { getColor: dark, getOutlineColor: dark },
           }),
         );
       }

@@ -40,7 +40,7 @@ export default function createViewpointsLayer(): LayerController {
       setInterval(refreshMeta, 30_000);
       registerLabels(m, {
         id: 'viewpoints', order: 1,
-        candidates: () => (!ctrl.visible || !map || map.getZoom() < 11.5 ? [] : VIEWPOINTS.map((v) => ({ key: v.id, lon: v.lon, lat: v.lat, z: beamH(v), text: v.name, size: 12.5 }))),
+        candidates: () => (!ctrl.visible || !map || map.getZoom() < 11.5 ? [] : VIEWPOINTS.map((v) => ({ key: v.id, lon: v.lon, lat: v.lat, z: beamH(v), text: v.name, size: 12.5, alias: v.wiki ? [v.wiki.replace(/^\w+:/, '')] : undefined }))),
         onResult: (keys) => { labelled = VIEWPOINTS.filter((v) => keys.has(v.id)); },
       });
     },

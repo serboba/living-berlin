@@ -10,6 +10,7 @@ import { focusView, type FocusId } from '../../core/focus.ts';
 import { transitApi } from '../../transit/client.ts';
 import { MODE_BIT, type StationsResult } from '../../../../shared/transit-search.ts';
 import type { Mode } from '../../../../shared/transit.ts';
+import { registerLabelObstacles, requestLabels, type LabelObstacle } from './_city.ts';
 
 type Kind = 'su' | 'u' | 's' | 'r';
 interface Stn { id: number; name: string; lon: number; lat: number; modes: number; kind: Kind | null; prio: number }
@@ -135,7 +136,19 @@ export default function createStationsLayer(): LayerController {
       out.push(s);
     }
     labels = out;
+    labelPx = iconPx;
+    requestLabels(); // the City labels avoid (and defer to) these pills: redo their pass once the camera settles
     return out;
+  }
+  let labelPx = 14;
+  /** The name pills on screen now, as obstacles for the City labels (layers/feeds/_city.ts). */
+  function pillObstacles(): LabelObstacle[] {
+    if (!map || !controller.visible || map.getZoom() < LABEL_Z - 0.3) return [];
+    return labels.map((s) => {
+      const q = map!.project([s.lon, s.lat]);
+      const w = (s.kind === 'su' ? 1.95 : 1) * labelPx / 2;
+      return { box: [q.x - w, q.y - 11, q.x + w + 5 + s.name.length * 6.9 + 10, q.y + 11], name: s.name, lon: s.lon, lat: s.lat };
+    });
   }
 
   const controller: LayerController = {
@@ -149,8 +162,9 @@ export default function createStationsLayer(): LayerController {
       map = m;
       icons = atlas();
       void load();
+      registerLabelObstacles('stations', pillObstacles);
     },
-    setVisible(v) { controller.visible = v; },
+    setVisible(v) { controller.visible = v; requestLabels(); },
     setFocus(f: FocusId) {
       const modes = focusView(f).modes;
       focusModes = modes ? new Set(modes) : null;

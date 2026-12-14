@@ -201,7 +201,7 @@ export default function createSpaceLayer(): LayerController {
             id: `${ID}-pass-sky`, data: passPaths.sky, getPath: (d: any) => d,
             getColor: dark ? [255, 236, 190, Math.round(150 * a)] : [150, 110, 40, Math.round(170 * a)],
             getWidth: 2.2, widthUnits: 'pixels', billboard: true, jointRounded: true, capRounded: true,
-            parameters: { ...blendFor(dark), depthTest: false } as any,
+            parameters: { ...blendFor(dark), depthCompare: 'always', depthWriteEnabled: false } as any,
             updateTriggers: { getColor: `${dark}|${a}` },
           }),
         );
@@ -217,7 +217,7 @@ export default function createSpaceLayer(): LayerController {
             id: `${ID}-sats`, data: up, getPosition: (u) => u.pos, billboard: true,
             getRadius: (u) => (u.bright ? 2.2 : 1.4), radiusUnits: 'pixels',
             getFillColor: (u) => (u.bright ? [235, 242, 255, 255] : dark ? [120, 135, 165, 200] : [70, 80, 100, 200]),
-            pickable: true, parameters: { depthTest: false } as any,
+            pickable: true, parameters: { depthCompare: 'always', depthWriteEnabled: false } as any,
             updateTriggers: { getFillColor: `${projVer}|${dark}`, getRadius: projVer, getPosition: projVer },
           }),
         );
@@ -234,7 +234,7 @@ export default function createSpaceLayer(): LayerController {
             id: `${ID}-iss`, data: issArr, getPosition: (u) => u.pos, billboard: true,
             getRadius: 4.5, radiusUnits: 'pixels', getFillColor: [255, 250, 235, 255],
             stroked: sel, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 2,
-            pickable: true, parameters: { depthTest: false } as any, updateTriggers: { getPosition: projVer },
+            pickable: true, parameters: { depthCompare: 'always', depthWriteEnabled: false } as any, updateTriggers: { getPosition: projVer },
           }),
           new TextLayer<Up>({
             id: `${ID}-iss-label`, data: issArr, getPosition: (u) => u.pos,
@@ -243,7 +243,7 @@ export default function createSpaceLayer(): LayerController {
             getColor: dark ? [255, 240, 210, 240] : [60, 45, 20, 240], outlineWidth: 2,
             outlineColor: dark ? [10, 12, 24, 220] : [255, 255, 255, 220], fontSettings: { sdf: true },
             getPixelOffset: [12, -12], getTextAnchor: 'start', getAlignmentBaseline: 'bottom',
-            parameters: { depthTest: false } as any, updateTriggers: { getPosition: projVer, getText: projVer, getColor: dark },
+            parameters: { depthCompare: 'always', depthWriteEnabled: false } as any, updateTriggers: { getPosition: projVer, getText: projVer, getColor: dark },
           }),
         );
       }

@@ -17,7 +17,8 @@ import { TripsLayer } from '@deck.gl/geo-layers';
 import { PathStyleExtension } from '@deck.gl/extensions';
 import type maplibregl from 'maplibre-gl';
 import { transitApi } from '../transit/client.ts';
-import { type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
+import { registerLabelObstacles, requestLabels, strongLabelBoxes, type LabelObstacle } from './feeds/_city.ts';
+import { type Basis, type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
 import { focusView, type FocusId } from '../core/focus.ts';
 import {
   MODE_LABEL, TRAM_COLOR, consistFor, isReplacement, kindLabel, consistLength, type Consist, BUS_COLOR, FERRY_COLOR, RAIL_COLOR,
@@ -280,7 +281,7 @@ function delayRGB(d: number | null): RGB {
   return DELAY_OK;
 }
 
-export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } = {}): LayerController {
+export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } = {}): LayerController & { buried(info: PickingInfo): boolean } {
   let map: maplibregl.Map | null = null;
   let version: string | null = null;
   let routes: Route[] = [];
@@ -824,7 +825,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     if (!map) return new Map(groups);
     const c = map.getCenter();
     const key = [c.lng.toFixed(5), c.lat.toFixed(5), map.getZoom().toFixed(3), map.getBearing().toFixed(1), map.getPitch().toFixed(1),
-      ...groups.map(([id, d]) => `${id}${d.length}`), selectedLine, focus].join('|');
+      ...groups.map(([id, d]) => `${id}${d.length}`), selectedLine, focus, strongLabelBoxes().v].join('|');
     if (placed && placed.key === key && groups.every(([id, d]) => placed!.out.get(`src:${id}`)?.[0] === d[0])) return placed.out;
     const W = map.getCanvas().clientWidth, H = map.getCanvas().clientHeight;
     const all: { b: Badge; g: string }[] = [];
@@ -834,6 +835,12 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     const grid = new Map<number, [number, number, number, number][]>();
     const out = new Map<string, Badge[]>(groups.map(([id, d]) => [id, [] as Badge[]]));
     groups.forEach(([id, d]) => out.set(`src:${id}`, d));
+    // the most famous landmark names (layers/feeds/_city.ts, placed after the camera settles) keep their spot
+    for (const rect of strongLabelBoxes().boxes) {
+      for (let gx = Math.floor(rect[0] / CELL); gx <= Math.floor(rect[2] / CELL); gx++) for (let gy = Math.floor(rect[1] / CELL); gy <= Math.floor(rect[3] / CELL); gy++) {
+        const k = gx * 4096 + gy; const cell = grid.get(k); if (cell) cell.push(rect); else grid.set(k, [rect]);
+      }
+    }
     const seenLine = new Map<string, [number, number][]>();
     for (const { b, g } of all) {
       const q = map.project(b.pos);
@@ -856,9 +863,21 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       out.get(g)!.push(b);
     }
     placed = { key, out };
+    requestLabels(); // City labels (landmarks, markets…) keep clear of the badges: redo their pass once the camera settles
     return out;
   }
+  /** Badges drawn in the last frame, as obstacles for the City labels' declutter pass (layers/feeds/_city.ts). */
+  let drawnBadges: Badge[][] = [];
+  function badgeObstacles(): LabelObstacle[] {
+    if (!map || !controller.visible) return [];
+    return drawnBadges.flat().map((b) => {
+      const q = map!.project(b.pos);
+      const hw = (b.text.length * 7.6 + 12) / 2 + 2;
+      return { box: [q.x - hw, q.y - 11, q.x + hw, q.y + 11], weak: true };
+    });
+  }
   function badgeLayers(zoom: number): Layer[] {
+    drawnBadges.length = 0;
     if (zoom < 11) return [];
     const b = badges();
     const sel = selectedLine;
@@ -877,6 +896,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       const z0 = Z0[id];
       if (!data.length) continue;
       const a = Math.round(255 * clamp01((zoom - z0) / 0.6));
+      if (a > 40) drawnBadges.push(data);
       out.push(new TextLayer<Badge>({
         id: `transit-badges-${id}`, data,
         getPosition: (d: Badge) => d.pos, getText: (d: Badge) => d.text,
@@ -1042,6 +1062,15 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     return headsign ? `${name} → ${shortStop(headsign)}` : name;
   }
 
+  /** How the drawn position is known, for the card's chip and its Position row (they must agree). */
+  function positionBasis(key: string): { basis: Basis; text: string } {
+    const v = vehicles.get(key);
+    const d = detail && detail.key === key ? detail.d : null;
+    if (v?.live) return { basis: 'observed', text: 'live BVG position (HAFAS radar)' };
+    if ((v ? v.delay : d?.delay ?? null) !== null || d?.realtime) return { basis: 'estimated', text: 'estimated: timetable + live delay (VBB GTFS-RT)' };
+    return { basis: 'scheduled', text: 'timetable only (no live data for this trip)' };
+  }
+
   function makeSelection(key: string): Selection {
     const v0 = vehicles.get(key);
     const r0 = routeOf(v0);
@@ -1058,8 +1087,9 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         return `${r ? kindLabel(r.mode, r.name) : 'Vehicle'} · ${delayText(d, true)}${v?.died ? ' · arrived' : ''}`;
       },
       color: r0?.color ?? '#888888',
-      // provenance chip: always estimated (timetable + GTFS-RT delays, or BVG/HAFAS radar, itself an estimate, not GPS)
-      basis: 'estimated',
+      // provenance chip, the same basis as the card's Position row (positionBasis): a live BVG fix = observed,
+      // timetable + live delay = estimated, timetable alone = scheduled
+      get basis() { return positionBasis(key).basis; },
       get asOf() { return vehicles.get(key)?.live ? liveInfo?.updated ?? null : rtMeta.updated; },
       get fields() {
         const v = vehicles.get(key);
@@ -1094,9 +1124,9 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         } else {
           rows.push(['Next stop', 'loading…']);
         }
-        rows.push(['Realtime', (d?.realtime ?? delay !== null) ? 'yes (VBB GTFS-RT)' : 'no, timetable estimate']);
+        rows.push(['Realtime', (d?.realtime ?? delay !== null) ? 'yes (VBB GTFS-RT)' : 'no, timetable only']);
         if (cancelledKeys.has(key)) rows.push(['Status', 'cancelled (BVG)']);
-        else rows.push(['Position', v?.live ? 'live (BVG radar, HAFAS)' : 'estimated from timetable']);
+        else rows.push(['Position', positionBasis(key).text]);
         return rows;
       },
       position() {
@@ -1124,7 +1154,16 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
   // ---------- controller ----------
 
-  const controller: LayerController & { stats(): typeof stats } = {
+  /** The vehicle a pick hit, if any (vehicle meshes and halo plates use binary attributes: layer + index only). */
+  function pickedVehicle(info: PickingInfo): Veh | undefined {
+    const id = info.layer?.id;
+    if (id !== 'transit-vehicles' && id !== 'transit-vehicles-mid' && id !== 'transit-halo') return undefined;
+    const slot = info.index + (id === 'transit-vehicles-mid' ? nCabsDraw : 0);
+    const c = slot >= 0 && slot < nCarsDraw ? drawCar[slot] : -1;
+    return c >= 0 && c < nCars ? list[carVeh[c]] : undefined;
+  }
+
+  const controller: LayerController & { stats(): typeof stats; buried(info: PickingInfo): boolean } = {
     id: 'transit',
     label: 'Public transport',
     visible: true,
@@ -1136,9 +1175,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       m.on('styledata', findSymbol);
       void poll();
       timer = setInterval(poll, POLL_MS);
+      registerLabelObstacles('transit-badges', badgeObstacles);
     },
 
-    setVisible(v) { controller.visible = v; },
+    setVisible(v) { controller.visible = v; requestLabels(); },
 
     setFocus(f) {
       focus = f;
@@ -1182,13 +1222,17 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     },
 
     select(info: PickingInfo) {
-      const id = info.layer?.id;
-      if (id !== 'transit-vehicles' && id !== 'transit-vehicles-mid' && id !== 'transit-halo') return null;
-      const slot = info.index + (id === 'transit-vehicles-mid' ? nCabsDraw : 0);
-      const c = slot >= 0 && slot < nCarsDraw ? drawCar[slot] : -1;
-      const v = c >= 0 && c < nCars ? list[carVeh[c]] : undefined;
-      if (!v) return null;
-      return makeSelection(v.key);
+      const v = pickedVehicle(info);
+      return v ? makeSelection(v.key) : null;
+    },
+
+    /** Is the picked vehicle one drawn underground (a U-Bahn train in its tunnel, seen as a translucent body or the
+     *  x-ray ghost)? Deck's picking pass has no MapLibre buildings in it, so such a train would otherwise win a tap on
+     *  whatever stands above it. In a focus view the trains are drawn on top of everything, and the selected one stays
+     *  visible, so those count as visible. */
+    buried(info: PickingInfo) {
+      const v = pickedVehicle(info);
+      return !!v && v.mode === 'ubahn' && !focusModes && v.key !== selectedKey;
     },
 
     setSelected(key) {

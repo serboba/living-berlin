@@ -3,7 +3,8 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapboxOverlay } from '@deck.gl/mapbox';
-import type { PickingInfo } from '@deck.gl/core';
+import type { Layer, PickingInfo } from '@deck.gl/core';
+import { TextLayer } from '@deck.gl/layers';
 // MapLibre is pinned to v5: deck.gl's MapboxOverlay reads transform internals that v6 changed.
 import { BERLIN } from '../../shared/geo.ts';
 import { getJSON, type LayerController, type Selection } from './core/types.ts';
@@ -16,7 +17,8 @@ import { createAtmosphere } from './layers/atmosphere.ts';
 import { mountHud } from './ui/hud.ts';
 import { focus, focusView, type FocusId } from './core/focus.ts';
 import { applyFocus } from './map/focus.ts';
-import { attachFarBuildings } from './map/far-buildings.ts';
+import { attachFarBuildings, FAR_LAYER } from './map/far-buildings.ts';
+import { landmark3dAt } from './layers/feeds/landmarks3d.ts';
 import { parseCameraHash, syncCameraHash } from './ui/permalink.ts';
 import { ambientActive } from './ui/ambient.ts';
 import { adaptPixelRatio, initialPixelRatio } from './map/quality.ts';
@@ -91,11 +93,31 @@ hud.showSelection = (sel) => {
 };
 /** Moving things win a tap over static points under the same finger (food spots are everywhere in the centre). */
 const PICK_FIRST = ['transit-vehicles', 'transit-vehicles-mid', 'transit-halo', 'aircraft-planes', 'aircraft-halo'];
+const STRUCTURE_LAYERS = ['building-3d', 'building-roof', FAR_LAYER];
+/** Is something solid drawn at this pixel above ground: a base-map building or a 3D landmark model? */
+function structureAt(x: number, y: number): boolean {
+  try {
+    const layers = STRUCTURE_LAYERS.filter((id) => map.getLayer(id));
+    if (layers.length && map.queryRenderedFeatures([x, y], { layers }).length) return true;
+    const ll = map.unproject([x, y]);
+    return landmark3dAt(ll.lng, ll.lat);
+  } catch { return false; }
+}
 function onPick(clicked: PickingInfo) {
   let info = clicked;
   try {
+    // A U-Bahn train in its tunnel (drawn translucent, or as the x-ray ghost) gets no priority and no 12 px slack:
+    // deck's picking pass has no MapLibre buildings in it, so it would win every tap on whatever stands above it
+    // (the Fernsehturm's base). It is picked only by a tap right on it, with no building or landmark model there.
+    // Every other vehicle still wins over the road network and static points within 14 px.
+    const buriedOk = (p: PickingInfo) => !transit.buried(p) || (!structureAt(p.x, p.y) && !!overlay.pickObject({ x: p.x, y: p.y, radius: 3, layerIds: PICK_FIRST }));
     const first = overlay.pickObject({ x: clicked.x, y: clicked.y, radius: 14, layerIds: PICK_FIRST });
-    if (first) info = first;
+    if (first && buriedOk(first)) info = first;
+    else if (clicked.layer && transit.buried(clicked) && !buriedOk(clicked)) {
+      // the default pick is that train: take the next thing under the finger instead (or nothing)
+      const next = overlay.pickMultipleObjects({ x: clicked.x, y: clicked.y, radius: 12, depth: 6 }).find((p) => !transit.buried(p));
+      info = next ?? ({ ...clicked, layer: null, object: null, index: -1 } as PickingInfo);
+    }
   } catch { /* keep the original pick */ }
   // Layers with binary attributes (vehicles, planes) report no info.object, only layer + index; each controller's
   // select() checks its own layer ids, so ask them whenever something was picked.
@@ -168,10 +190,19 @@ function setFocus(f: FocusId) {
 focus.on(setFocus);
 
 // ---------- frame loop ----------
+// Text is drawn after every other deck layer: most labels draw over the 3D city (depthCompare 'always', no depth
+// write), so a mesh drawn later in controller order (the Christmas trees, landmark models) would paint over them.
+// A stable partition keeps each layer's own order within the two groups; no allocation beyond the two arrays.
+const drawn: Layer[] = [];
+const texts: Layer[] = [];
 function frame() {
   if (started) {
     const now = Date.now();
-    overlay.setProps({ layers: [...controllers.filter((c) => c.visible).flatMap((c) => c.deckLayers(now)), ...hud.deckLayers(now)] });
+    drawn.length = 0; texts.length = 0;
+    const push = (l: Layer | null | undefined | false) => { if (l) (l instanceof TextLayer ? texts : drawn).push(l); };
+    for (const c of controllers) if (c.visible) for (const l of c.deckLayers(now)) push(l as Layer);
+    for (const l of hud.deckLayers(now)) push(l as Layer);
+    overlay.setProps({ layers: [...drawn, ...texts] });
   }
   requestAnimationFrame(frame);
 }

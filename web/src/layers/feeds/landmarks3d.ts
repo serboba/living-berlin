@@ -198,6 +198,13 @@ function setFarHidden(map: maplibregl.Map, ids: number[] | null) {
   map.setFilter(FAR_LAYER, next as maplibregl.FilterSpecification | null);
 }
 
+/** The models' footprints while the layer is shown (for picking: main.ts keeps hidden tunnel trains from winning a
+ *  tap on a landmark, since the custom layer itself is not pickable). */
+let liveOutlines: Outline[] | null = null;
+export function landmark3dAt(lon: number, lat: number): boolean {
+  return !!liveOutlines && liveOutlines.some((o) => inOutline(o, lon, lat));
+}
+
 // ------------------------------------------------------------------------------------------------ controller
 async function loadAsset(url: string) {
   const r = await fetch(url);
@@ -230,6 +237,7 @@ export default function createLandmarks3dLayer(): LayerController {
   const sync = () => {
     if (!map) return;
     setLandmarksCover(active());
+    liveOutlines = active() ? header!.landmarks.map((l) => l.outline) : null;
     setOsmHiddenSet(map, ID, active() ? header!.landmarks.flatMap((l) => l.osmHide) : null);
     syncFar();
     map.triggerRepaint();

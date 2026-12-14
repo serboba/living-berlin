@@ -121,7 +121,7 @@ export default function createWarningsLayer(): LayerController {
           getBorderColor: (x) => [...LEVEL_RGB[x.lv - 1], 200] as any, getBorderWidth: 1,
           getTextAnchor: 'middle', getAlignmentBaseline: 'center',
           pickable: true,
-          parameters: { depthTest: false } as any,
+          parameters: { depthCompare: 'always', depthWriteEnabled: false } as any,
           updateTriggers: { getText: Math.floor(t / 10), getColor: dark, getBackgroundColor: dark, getPosition: labelled.map((x) => x.a.name).join() },
         }),
       ];

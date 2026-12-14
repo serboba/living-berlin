@@ -151,10 +151,48 @@ export function poller<T>(url: string, everyMs: number, onData: (api: Api<T>) =>
 // Shared label decluttering for the City layers: one greedy screen-space pass over all registered label sources
 // (landmarks first, then markets, then food), run after the camera settles. Layers render only the keys returned.
 
-export interface LabelCandidate { key: string; lon: number; lat: number; z: number; text: string; size: number }
+export interface LabelCandidate {
+  key: string; lon: number; lat: number; z: number; text: string; size: number;
+  /** Other names of the same place (e.g. its Wikipedia title), for the same-place dedupe. */
+  alias?: string[];
+  /** A headline label (the most famous landmarks): placed over weak obstacles (line badges), which then make room. */
+  strong?: boolean;
+}
 interface LabelSource { id: string; order: number; candidates(): LabelCandidate[]; onResult(keys: Set<string>): void }
 
 const sources = new Map<string, LabelSource>();
+
+/**
+ * Text other layers draw at their own screen positions (station name pills, transit line badges). City labels never
+ * overlap an obstacle's box, and a label naming the same place as a nearby obstacle (e.g. the "Alexanderplatz"
+ * landmark next to the S+U Alexanderplatz pill) is dropped in favour of the obstacle. Boxes are CSS px of the current
+ * camera; called once per declutter pass (after the camera settles), never per frame.
+ */
+export interface LabelObstacle {
+  box: [number, number, number, number]; name?: string; lon?: number; lat?: number;
+  /** Strong labels may cover it; the obstacle's layer then reads strongLabelBoxes() and moves out of their way. */
+  weak?: boolean;
+}
+const obstacleSources = new Map<string, () => LabelObstacle[]>();
+export function registerLabelObstacles(id: string, fn: () => LabelObstacle[]) { obstacleSources.set(id, fn); requestLabels(); }
+/** Screen boxes of the strong labels placed by the last pass; `v` changes only when they do (so a layer that avoids
+ *  them can cache on it, and the two passes settle instead of ping-ponging). */
+let strong: { v: number; key: string; cam: string; boxes: [number, number, number, number][] } = { v: 0, key: '', cam: '', boxes: [] };
+const NO_BOXES = { v: -1, boxes: [] as [number, number, number, number][] };
+const camKey = (m: import('maplibre-gl').Map) => { const c = m.getCenter(); return `${c.lng.toFixed(5)}|${c.lat.toFixed(5)}|${m.getZoom().toFixed(3)}|${m.getBearing().toFixed(1)}|${m.getPitch().toFixed(1)}`; };
+/** Only for the camera they were placed for (while the camera moves the boxes would be in the wrong place). */
+export function strongLabelBoxes(): { v: number; boxes: readonly [number, number, number, number][] } {
+  return labelMap && strong.boxes.length && camKey(labelMap) === strong.cam ? strong : NO_BOXES;
+}
+
+/** "S+U Alexanderplatz", "Fernsehturm Berlin", "Marienkirche (Berlin-Mitte)" → comparable place names. */
+export function placeName(s: string): string {
+  return s.toLowerCase().replace(/\(.*?\)/g, ' ').replace(/^(s\+u|s|u)\s+/, '').replace(/\b(berlin|bhf\.?|bahnhof)\b/g, ' ')
+    .replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+}
+/** Ground distance in metres (Berlin latitude), good enough for "the same place". */
+const nearM = (a: { lon: number; lat: number }, b: { lon: number; lat: number }) => Math.hypot((a.lon - b.lon) * 67_800, (a.lat - b.lat) * 111_320);
+const SAME_PLACE_M = 400;
 const hooked = new WeakSet<object>();
 let labelMap: import('maplibre-gl').Map | null = null;
 let labelTimer = 0;
@@ -184,19 +222,41 @@ function runLabels() {
   const c = map.getCenter();
   const vp = new WebMercatorViewport({ width: w, height: h, longitude: c.lng, latitude: c.lat, zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() });
   const boxes: [number, number, number, number][] = [];
+  const hard: [number, number, number, number][] = []; // the boxes strong labels must avoid (no weak obstacles)
+  const strongBoxes: [number, number, number, number][] = [];
+  // names already on screen (obstacles first, then each kept label): a later label of the same place is a duplicate
+  const named: { name: string; lon: number; lat: number }[] = [];
+  for (const fn of obstacleSources.values()) {
+    try {
+      for (const o of fn()) {
+        boxes.push(o.box);
+        if (!o.weak) hard.push(o.box);
+        if (o.name && o.lon != null && o.lat != null) named.push({ name: placeName(o.name), lon: o.lon, lat: o.lat });
+      }
+    } catch { /* an obstacle source must never break the labels */ }
+  }
   for (const src of [...sources.values()].sort((a, b) => a.order - b.order)) {
     const keep = new Set<string>();
     for (const l of src.candidates()) {
+      const pn = placeName(l.text);
+      const names = l.alias ? [pn, ...l.alias.map(placeName)].filter(Boolean) : pn ? [pn] : [];
+      if (names.length && named.some((n) => names.includes(n.name) && nearM(n, l) < SAME_PLACE_M)) continue;
       const p = vp.project([l.lon, l.lat, l.z]);
       const x = p[0], y = p[1];
       if (!(x > -50 && x < w + 50 && y > 0 && y < h + 30)) continue;
       const hw = (l.text.length * l.size * 0.56) / 2 + 6;
       const top = y - 10 - l.size * 1.25 - 3, bottom = y - 6;
       const box: [number, number, number, number] = [x - hw, top, x + hw, bottom];
-      if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      if ((l.strong ? hard : boxes).some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
       boxes.push(box);
+      hard.push(box);
+      if (l.strong) strongBoxes.push(box);
       keep.add(l.key);
+      for (const name of names) named.push({ name, lon: l.lon, lat: l.lat });
     }
     src.onResult(keep);
   }
+  const key = strongBoxes.map((b) => b.map(Math.round).join(',')).join(';');
+  const cam = camKey(map);
+  if (key !== strong.key || cam !== strong.cam) strong = { v: strong.v + 1, key, cam, boxes: strongBoxes };
 }

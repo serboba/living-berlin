@@ -31,6 +31,13 @@ const KINDS: Record<Kind, { label: string; night: RGB; day: RGB }> = {
 };
 
 const prettyUrl = (u: string) => { try { return decodeURI(u); } catch { return u; } };
+/**
+ * Beams (and the names on top) shrink as the camera comes close: a 400 m beam reads as "famous" from district scale,
+ * but at street scale its name would float far above the building. Quantised so attributes are rebuilt only a few
+ * times while zooming, never per frame.
+ */
+const heightScale = (z: number) => Math.round((1 - 0.7 * Math.min(1, Math.max(0, (z - 14) / 2))) * 20) / 20;
+const beamTop = (it: Item, hs: number) => Math.max(60, it.h * hs);
 const labelSize = (it: Item) => (it.rank < 12 ? 14 : it.rank < 40 ? 12.5 : 11.5);
 
 export default function createLandmarksLayer(): LayerController {
@@ -86,7 +93,7 @@ export default function createLandmarksLayer(): LayerController {
           if (!ctrl.visible || !map) return [];
           const z = map.getZoom();
           const n = z < 12.2 ? 0 : z < 13 ? 12 : z < 14 ? 40 : items.length;
-          return items.slice(0, n).map((it) => ({ key: it.l.id, lon: it.l.lon, lat: it.l.lat, z: it.h, text: it.l.name, size: labelSize(it) }));
+          return items.slice(0, n).map((it) => ({ key: it.l.id, lon: it.l.lon, lat: it.l.lat, z: beamTop(it, heightScale(z)), text: it.l.name, size: labelSize(it), strong: it.rank < 25 }));
         },
         onResult: (keys) => { labelItems = items.filter((it) => keys.has(it.l.id)); },
       });
@@ -98,6 +105,7 @@ export default function createLandmarksLayer(): LayerController {
       const z = map.getZoom();
       const dark = isDark(nowMs);
       const blend = (dark ? ADDITIVE : NO_DEPTH) as any;
+      const hs = heightScale(z);
       const col = (it: Item): RGB => (dark ? KINDS[it.l.kind].night : KINDS[it.l.kind].day);
       // how many are shown / labelled grows with zoom (most prominent first)
       const shown = z < 11 ? 40 : z < 12 ? 80 : items.length;
@@ -109,37 +117,37 @@ export default function createLandmarksLayer(): LayerController {
         new ArcLayer<Item>({
           id: 'landmarks-beams', data,
           getSourcePosition: (it) => [it.l.lon, it.l.lat, 0],
-          getTargetPosition: (it) => [it.l.lon + BEAM_EPS, it.l.lat, it.h],
+          getTargetPosition: (it) => [it.l.lon + BEAM_EPS, it.l.lat, beamTop(it, hs)],
           getSourceColor: (it) => [...col(it), it.l.id === selected ? 255 : dark ? 200 : 210] as RGBA,
           getTargetColor: (it) => [...col(it), dark ? 30 : 40] as RGBA,
           getHeight: 0, greatCircle: false,
           getWidth: (it) => (it.l.id === selected ? 3 : it.rank < 25 ? 1.8 : 1.2), widthUnits: 'pixels',
           opacity: shimmer,
           parameters: blend,
-          updateTriggers: { getSourceColor: [version, dark, selected], getTargetColor: [version, dark], getWidth: [version, selected] },
+          updateTriggers: { getSourceColor: [version, dark, selected], getTargetColor: [version, dark], getWidth: [version, selected], getTargetPosition: [version, hs] },
         }),
         // a soft wider glow around the lower half of the beam
         new ArcLayer<Item>({
           id: 'landmarks-beams-glow', data,
           getSourcePosition: (it) => [it.l.lon, it.l.lat, 0],
-          getTargetPosition: (it) => [it.l.lon + BEAM_EPS, it.l.lat, it.h * 0.5],
+          getTargetPosition: (it) => [it.l.lon + BEAM_EPS, it.l.lat, beamTop(it, hs) * 0.5],
           getSourceColor: (it) => [...col(it), dark ? 46 : 26] as RGBA,
           getTargetColor: (it) => [...col(it), 0] as RGBA,
           getHeight: 0, greatCircle: false,
           getWidth: (it) => (it.rank < 25 ? 8 : 5), widthUnits: 'pixels',
           parameters: blend,
-          updateTriggers: { getSourceColor: [version, dark], getTargetColor: [version, dark] },
+          updateTriggers: { getSourceColor: [version, dark], getTargetColor: [version, dark], getTargetPosition: [version, hs] },
         }),
         // the light at the top of each beam (pickable), and a small footprint on the ground
         new ScatterplotLayer<Item>({
           id: 'landmarks-tops', data,
-          getPosition: (it) => [it.l.lon, it.l.lat, it.h],
+          getPosition: (it) => [it.l.lon, it.l.lat, beamTop(it, hs)],
           getRadius: (it) => (it.rank < 25 ? 2.6 : 1.9) + (it.l.kind === 'museum' ? 0.7 : 0), radiusUnits: 'pixels',
           getFillColor: (it) => (it.l.id === selected ? [255, 255, 255, 255] : dark ? [...col(it).map((v) => v + (255 - v) * 0.5) as RGB, 255] : [...col(it), 255]) as RGBA,
           stroked: !dark, getLineColor: [255, 255, 255, 230], lineWidthMinPixels: 0.8,
           pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 220],
           parameters: dark ? (ADDITIVE as any) : NO_DEPTH,
-          updateTriggers: { getFillColor: [version, dark, selected], getRadius: version },
+          updateTriggers: { getFillColor: [version, dark, selected], getRadius: version, getPosition: [version, hs] },
         }),
         new ScatterplotLayer<Item>({
           id: 'landmarks-base', data,
@@ -155,7 +163,7 @@ export default function createLandmarksLayer(): LayerController {
       if (labelItems.length) {
         layers.push(new TextLayer<Item>({
           id: 'landmarks-labels', data: labelItems,
-          getPosition: (it) => [it.l.lon, it.l.lat, it.h],
+          getPosition: (it) => [it.l.lon, it.l.lat, beamTop(it, hs)],
           getText: (it) => it.l.name,
           getSize: labelSize, sizeUnits: 'pixels',
           getPixelOffset: [0, -9],
@@ -166,7 +174,7 @@ export default function createLandmarksLayer(): LayerController {
           getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',
           opacity: smooth((z - 12.2) / 0.6),
           parameters: ON_TOP,
-          updateTriggers: { getColor: [version, dark], getSize: version },
+          updateTriggers: { getColor: [version, dark], getSize: version, getPosition: [version, hs] },
         }));
       }
       return layers;

@@ -122,7 +122,7 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       const swapping = !!sel && sel.key !== next.key;
       sel = next;
       el.style.setProperty('--accent-sel', next.color);
-      setText(kind, KIND[next.kind] ?? 'Details');
+      setText(kind, next.kindLabel ?? KIND[next.kind] ?? 'Details');
       setText(title, next.title);
       setText(subtitle, next.subtitle ?? '');
       subtitle.hidden = !next.subtitle;

@@ -18,6 +18,7 @@ import { PathStyleExtension } from '@deck.gl/extensions';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, Selection } from '../../core/types.ts';
 import { themeFor } from '../../map/style.ts';
+import { CHARSET } from './_glow.ts';
 
 interface Aircraft {
   hex: string; flight: string | null; reg: string | null; type: string | null; cat: string | null;
@@ -400,13 +401,15 @@ export default function createAircraftLayer(): LayerController {
       getFillColor: (d) => d.c,
       parameters: NO_DEPTH_WRITE,
     }));
-    out.push(new TextLayer<(typeof labels)[0]>({
+    // (no layer without labels: an empty 'auto' character set makes deck build a 1024×0 font atlas, which WebGL
+    // rejects with "texSubImage2D: no canvas"; a fixed set also spares the per-frame glyph scan of new label arrays)
+    if (labels.length) out.push(new TextLayer<(typeof labels)[0]>({
       id: 'aircraft-labels', data: labels,
       getPosition: (d) => d.p as any, getText: (d) => d.text,
       getColor: (d) => (dark ? [235, 242, 255, (d.sel ? 255 : 190) * d.a] : [30, 40, 60, (d.sel ? 255 : 210) * d.a]) as RGBA,
       getSize: (d) => (d.sel ? 13 : 11), sizeUnits: 'pixels',
       getPixelOffset: [0, -20], getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',
-      fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 600, characterSet: 'auto',
+      fontFamily: 'Mona Sans Variable, system-ui, sans-serif', fontWeight: 600, characterSet: CHARSET,
       outlineWidth: 2, outlineColor: dark ? [8, 12, 24, 200] : [255, 255, 255, 220], fontSettings: { sdf: true },
       parameters: { depthCompare: 'always', depthWriteEnabled: false } as any,
     }));
@@ -436,6 +439,9 @@ export default function createAircraftLayer(): LayerController {
         return [a.type ?? 'Aircraft', a.reg, a.ground ? 'on the ground' : `${fmt(Math.round((a.altBaro ?? a.altGeom ?? 0) / 100) * 100)} ft`].filter(Boolean).join(' · ');
       },
       color: hex(BANDS[p0.band].rgb),
+      // a plane on the apron or taxiing barely moves: no Follow button (re-read each time the card opens)
+      get followable() { return !(get() ?? p0).a.ground; },
+      kindLabel: 'Aircraft',
       basis: 'observed', // ADS-B: the aircraft broadcasts its own GNSS position
       get asOf() { return (get() ?? p0).a.t - clockOffset; },
       get fields() {

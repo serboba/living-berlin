@@ -57,7 +57,18 @@ function hemisphere() {
 
 const fmtVal = (v: number | null) => (v === null ? '–' : `${Math.round(v)} µg/m³`);
 
+/**
+ * How much of the domes and pools to draw at this zoom: full from district scale out, gone at street scale. Close to
+ * the ground a 300 m dome fills the view as a flat teal wash with a hard silhouette arc, and the 2.4 km pool tints
+ * every street, so the domes fade out between z13.6 and z15.2 and the pools to a faint trace. Uniform-only (opacity).
+ */
+function nearFade(z: number) {
+  const t = Math.min(1, Math.max(0, (z - 13.6) / 1.6));
+  return 1 - t * t * (3 - 2 * t);
+}
+
 export default function createAirLayer(): LayerController {
+  let map: maplibregl.Map | null = null;
   let data: AirData | null = null;
   let shown: AirStation[] = [];
   let selected: string | null = null;
@@ -112,7 +123,8 @@ export default function createAirLayer(): LayerController {
     color: '#50ccaa',
     group: 'Nature',
     visible: true,
-    start(_m: maplibregl.Map) {
+    start(m: maplibregl.Map) {
+      map = m;
       pollFeed<AirData>('air-quality', POLL_MS, update);
     },
     setVisible(v) { ctrl.visible = v; },
@@ -123,18 +135,24 @@ export default function createAirLayer(): LayerController {
       const t = nowMs / 1000;
       const breathe = (s: AirStation) => 1 + 0.05 * Math.sin(t * 0.9 + s.lon * 300 + s.lat * 170);
       const tick = Math.floor(t * 10);
+      const k = nearFade(map?.getZoom() ?? 12);
+      const kq = Math.round(k * 20) / 20; // apex height: quantised (it is an attribute)
       const layers: Layer[] = [
         groundGlow<AirStation>({
           id: `${ID}-pool`, data: shown, dark, position: (s) => [s.lon, s.lat, 0.3],
           size: (s) => (s.code === selected ? 2900 : 2400) * breathe(s),
-          color: (s) => [...colorOf(s), dark ? 120 : 90] as [number, number, number, number],
+          color: (s) => [...colorOf(s), dark ? 96 : 70] as [number, number, number, number],
+          opacity: 0.25 + 0.75 * k,
           trigger: `${gen}|${selected}|${tick}`,
         }),
+      ];
+      if (k > 0.01) layers.push(
         new SimpleMeshLayer<AirStation>({
           id: `${ID}-dome`, data: shown, mesh: mesh as any,
           getPosition: (s) => [s.lon, s.lat, 0],
           getScale: (s) => { const k = breathe(s) * (s.code === selected ? 1.15 : 1); return [DOME_M * k, DOME_M * k, DOME_M * 0.62 * k]; },
-          getColor: (s) => [...colorOf(s), s.code === selected ? 120 : dark ? 70 : 95] as [number, number, number, number],
+          getColor: (s) => [...colorOf(s), s.code === selected ? 110 : dark ? 56 : 76] as [number, number, number, number],
+          opacity: k,
           material: { ambient: 0.75, diffuse: 0.5, shininess: 60, specularColor: [255, 255, 255] },
           pickable: true,
           autoHighlight: true,
@@ -142,19 +160,20 @@ export default function createAirLayer(): LayerController {
           parameters: { ...blendFor(dark), cullMode: 'back' } as any,
           updateTriggers: { getScale: `${gen}|${selected}|${tick}`, getColor: `${gen}|${selected}|${dark}` },
         }),
-        // a bright point of light at the apex
-        groundGlow<AirStation>({
-          id: `${ID}-core`, data: shown, dark, billboard: true,
-          position: (s) => [s.lon, s.lat, DOME_M * 0.62 * breathe(s)],
-          size: (s) => (s.code === selected ? 40 : 26),
-          color: (s) => [...colorOf(s), 230] as [number, number, number, number],
-          trigger: `${gen}|${selected}|${tick}`,
-        }),
-      ];
+      );
+      // a bright point of light at the apex; it sinks to street level as the dome fades out, and is the tap target there
+      layers.push(groundGlow<AirStation>({
+        id: `${ID}-core`, data: shown, dark, billboard: true,
+        position: (s) => [s.lon, s.lat, (12 + (DOME_M * 0.62 - 12) * kq) * breathe(s)],
+        size: (s) => (s.code === selected ? 40 : 26),
+        color: (s) => [...colorOf(s), 230] as [number, number, number, number],
+        pickable: true,
+        trigger: `${gen}|${selected}|${tick}`,
+      }));
       return layers;
     },
     select(info: PickingInfo): Selection | null {
-      if (!info.object || info.layer?.id !== `${ID}-dome`) return null;
+      if (!info.object || (info.layer?.id !== `${ID}-dome` && info.layer?.id !== `${ID}-core`)) return null;
       const s = info.object as AirStation;
       const band = s.aqi ? BANDS[s.aqi - 1] : null;
       const fromUba = Object.values(s.src ?? {}).includes('UBA');

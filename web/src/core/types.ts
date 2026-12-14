@@ -39,6 +39,8 @@ export interface Selection {
   photo?: CardPhoto | null;
   /** Show the Follow button (things that move). Defaults to true for kind 'vehicle', false otherwise. */
   followable?: boolean;
+  /** card header label, overriding the generic one for its kind (e.g. "Aircraft") */
+  kindLabel?: string;
   /** Extra buttons in the card footer (e.g. the Wall's "Divided Berlin view"); `pressed` (a getter is fine) makes one a toggle. */
   actions?: CardAction[];
 }
