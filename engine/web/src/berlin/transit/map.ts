@@ -163,7 +163,7 @@ export class TransitMap {
     uPxK: { value: 0.001 }, uMpp: { value: 1 }, uSel: { value: -1 }, uFocusOn: { value: 0 }, uGlowK: { value: GLOW }, uFade: { value: 1 }, uDay: { value: 1.25 },
     uLitA: { value: new THREE.Vector3(1, 1, 1) }, uLitB: { value: new THREE.Vector3(1, 1, 1) }, uShowA: { value: new THREE.Vector3(1, 1, 1) }, uShowB: { value: new THREE.Vector3(1, 1, 1) },
   };
-  private veil = veil(); private halo = halos(4000); private veilK = 0;
+  private veil = veil(); private halo = halos(4000); private veilK = 0; private plainOn = false; private plainWas = 0;
   private el: HTMLDivElement; private badges: Badge[] = []; private placed: { badges: Badge[]; stations: StationMark[]; stops: StopMark[] } = { badges: [], stations: [], stops: [] };
   private pool: Pool = new Map(); private placedAt = 0; private lastCam = ''; private stationsSeq = -1; private stations: StationMark[] = [];
   private trip: { id: string; at: number; d: TripDetail | null; busy: boolean } | null = null; private target: { stopId: number; until: number } | null = null;
@@ -253,7 +253,10 @@ export class TransitMap {
     u.uMpp.value = mpp; u.uPxK.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(1, this.en.canvas.clientHeight);
     const k = 1 - Math.exp(-dt * 4);
     u.uFocusOn.value += ((f === 'all' ? 0 : 1) - u.uFocusOn.value) * k;
-    this.veilK += ((f === 'all' ? 0 : 0.62) - this.veilK) * k;
+    const net = f !== 'all' && focus.network();
+    this.veilK += ((f === 'all' ? 0 : net ? 0.8 : 0.62) - this.veilK) * k;
+    // network view: plain buildings (no windows, no colour) under the veil, so the city reads almost black and white
+    if (net !== this.plainOn) { if (net) { this.plainWas = U.uPlain.value; U.uPlain.value = 1; } else U.uPlain.value = this.plainWas; this.plainOn = net; }
     (this.veil.material as THREE.ShaderMaterial).uniforms.uK.value = this.veilK; this.veil.visible = this.veilK > 0.005;
     // layer switches, and the bus network only close up (or in the bus view)
     const on = (m: Mode) => (layer(LAYER_OF[m])?.on ?? true) ? 1 : 0;

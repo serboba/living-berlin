@@ -53,6 +53,10 @@ export const focusMask = (f: FocusId): number[] => MODE_ORDER.map((m) => (modeIn
 
 type Listener<T> = (v: T) => void;
 let current: FocusId = 'all', colorBy: ColorBy = 'line';
+/** "Network view": while a mode is in focus, the city goes almost black and white so only that network's lines,
+ *  stations and running vehicles stay in colour. On by default; the user can switch back to the lighter dim. */
+let network = (() => { try { return localStorage.getItem('lb.networkView') !== '0'; } catch { return true; } })();
+const nl = new Set<Listener<boolean>>();
 const fl = new Set<Listener<FocusId>>(), cl = new Set<Listener<ColorBy>>();
 
 export const focus = {
@@ -64,6 +68,9 @@ export const focus = {
   colorBy: (): ColorBy => colorBy,
   setColorBy(c: ColorBy) { const n = c === 'delay' ? 'delay' : 'line'; if (n === colorBy) return; colorBy = n; cl.forEach((l) => l(n)); },
   onColorBy(l: Listener<ColorBy>) { cl.add(l); return () => { cl.delete(l); }; },
+  network: (): boolean => network,
+  setNetwork(v: boolean) { if (v === network) return; network = v; try { localStorage.setItem('lb.networkView', v ? '1' : '0'); } catch { /* private mode */ } nl.forEach((l) => l(v)); },
+  onNetwork(l: Listener<boolean>) { nl.add(l); return () => { nl.delete(l); }; },
 };
 /** Shorthands for the HUD. */
 export const setFocus = (f: FocusId) => focus.set(f);

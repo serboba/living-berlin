@@ -289,3 +289,9 @@ body.lbh .lbh-dockp .lbh-fchip{flex:1 0 auto;justify-content:center;padding:0 5p
 .lbh-dock-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ffffff24 transparent;mask:linear-gradient(#0000,#000 10px,#000 calc(100% - 18px),#0000)}
 .lbh-dockp .lbh-dock-foot{flex:none;margin-top:0}
 .lbh-dockp .lbh-sec-bar{position:static;background:none}
+
+/* network view toggle in the transport bar, only while a mode is in focus */
+.lbh-net{display:none;height:30px;padding:0 10px;border-radius:8px;font-size:11.5px;font-weight:600;color:var(--dim);white-space:nowrap;flex:none;border:1px solid #ffffff1f}
+.lbh-modes.is-focused .lbh-net:not([hidden]){display:inline-flex;align-items:center}
+.lbh-net[aria-pressed=true]{color:var(--ink);background:#ffffff1a;border-color:#ffffff40}
+.lbh-net:hover{color:var(--ink)}

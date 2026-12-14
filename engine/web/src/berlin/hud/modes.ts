@@ -12,7 +12,7 @@ import type { ModeCounts } from './stats.ts';
 import { icon, setText, fmtN } from './util.ts';
 
 export type FocusMode = 'all' | 'bus' | 'tram' | 'ubahn' | 'sbahn' | 'rail' | 'ferry' | 'bikes';
-interface FocusModule { setFocus(mode: FocusMode): void; getFocus?(): FocusMode; onFocus?(cb: (m: FocusMode) => void): void; isFocusId?(m: unknown): boolean }
+interface FocusModule { focus?: { network(): boolean; setNetwork(v: boolean): void; onNetwork(cb: (v: boolean) => void): unknown }; setFocus(mode: FocusMode): void; getFocus?(): FocusMode; onFocus?(cb: (m: FocusMode) => void): void; isFocusId?(m: unknown): boolean }
 // Picked up at build time if it exists (no import error while it does not).
 const found = Object.values(import.meta.glob<FocusModule>('../transit/focus.ts', { eager: true }))[0];
 export const focusModule: FocusModule | null = found && typeof found.setFocus === 'function' ? found : null;
@@ -67,13 +67,18 @@ export function createModes(fleet: Fleet, changed: () => void, say: (s: string) 
     b.addEventListener('click', () => set(cur === v.id && v.id !== 'all' ? 'all' : v.id));
     return b;
   });
+  // network view toggle: shown while one mode is in focus; on = the city goes almost black and white
+  const nf = ext?.focus;
+  const net = h('button', { class: 'lbh-net', type: 'button', title: 'Network view: dim the city to grey so only this network stands out', 'aria-pressed': String(nf?.network() ?? true), hidden: !nf }, 'Dim city') as HTMLButtonElement;
+  net.addEventListener('click', () => { if (nf) nf.setNetwork(!nf.network()); });
+  nf?.onNetwork((v) => net.setAttribute('aria-pressed', String(v)));
   const field = h('input', { type: 'search', class: 'lbh-qs', placeholder: 'Station or line', autocomplete: 'off', spellcheck: false, enterkeyhint: 'search', 'aria-label': 'Search stations and lines' }) as HTMLInputElement;
   field.addEventListener('input', () => search.input(field.value));
   field.addEventListener('focus', () => search.focus());
   field.addEventListener('keydown', (e) => { if (e.key === 'Escape') { field.value = ''; field.blur(); } });
   const el = h('nav', { class: 'lbh-modes lbh-glass', 'aria-label': 'Public transport' },
     h('label', { class: 'lbh-qsl', title: 'Search stations and lines (/)' }, icon('search', 'lb-ic'), field),
-    h('div', { class: 'lbh-mode-row', role: 'group', 'aria-label': 'Show only' }, ...btns));
+    h('div', { class: 'lbh-mode-row', role: 'group', 'aria-label': 'Show only' }, ...btns), net);
   function set(m: FocusMode) {
     cur = m;
     mine = true;
