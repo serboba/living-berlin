@@ -16,6 +16,7 @@
     "build-gtfs": "tsx tools/build-gtfs.ts",
     "build-trees": "tsx tools/build-trees.ts",
     "build-buildings3d": "tsx tools/build-buildings3d.ts",
+    "build-landmarks3d": "tsx tools/build-landmarks3d.ts",
     "build-far-buildings": "tsx tools/build-far-buildings.ts",
     "build-airport": "tsx tools/build-airport.ts",
     "gen": "tsx tools/gen-feed-registry.ts",

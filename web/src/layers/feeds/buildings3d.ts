@@ -52,8 +52,8 @@ export function decodeTile(buf: ArrayBuffer, vertices: number, triangles: number
  *  u3 wall low B + position scale, u4 wall mid A + ghost, u5 wall mid B + daylight, u6 wall tall A + night
  *  pattern mode (the OSM walls use the unlit windows pattern, see berlinStyle.ts), u7 wall tall B,
  *  u8 flat roof, u9 pitched roof. */
-type V4 = [number, number, number, number];
-interface B3dProps { u0: V4; u1: V4; u2: V4; u3: V4; u4: V4; u5: V4; u6: V4; u7: V4; u8: V4; u9: V4 }
+export type V4 = [number, number, number, number];
+export interface B3dProps { u0: V4; u1: V4; u2: V4; u3: V4; u4: V4; u5: V4; u6: V4; u7: V4; u8: V4; u9: V4 }
 
 const UNIFORM_BLOCK = /* glsl */ `\
 uniform b3dUniforms {
@@ -70,7 +70,7 @@ uniform b3dUniforms {
 } b3d;
 `;
 
-const b3dModule = {
+export const b3dModule = {
   name: 'b3d',
   vs: UNIFORM_BLOCK,
   fs: UNIFORM_BLOCK,
@@ -126,7 +126,9 @@ void main(void) {
   float height = vAttr.y * 255.0;
   bool pitched = vAttr.z > 0.5;
   bool wall = vKind < 0.5;
-  float mat = floor(vAttr.w * 255.0 + 0.5); // landmark material (tools/build-buildings3d.ts MAT), 0 = none
+  float mat = floor(vAttr.w * 255.0 + 0.5); // 255: replaced by the "Landmarks in 3D" model (landmarks3d.ts)
+  if (mat > 254.5 && b3d.u8.w > 0.5) discard;
+  if (mat > 254.5) mat = 0.0;
 
   vec3 base;
   if (wall) {
@@ -283,7 +285,11 @@ export function lightDirENU(position: [number, number, number]): [number, number
 
 const ROOF_TILE = hexRgb('#a86a55'), ROOF_SLATE = hexRgb('#787b83'), ROOF_FLAT = hexRgb('#c9c5bd');
 
-function uniformsFor(map: maplibregl.Map, nowMs: number, ghost: boolean, posScale: number): B3dProps {
+/** Set by the landmarks layer while it draws its models: the pilot then drops its LoD2 copies of them. */
+let landmarksCover = false;
+export function setLandmarksCover(on: boolean) { landmarksCover = on; }
+
+export function uniformsFor(map: maplibregl.Map, nowMs: number, ghost: boolean, posScale: number): B3dProps {
   const theme = appliedTheme(map) ?? themeFor(new Date(nowMs));
   const p = theme.palette;
   const light = map.getLight?.() as { position?: [number, number, number]; color?: string; intensity?: number } | undefined;
@@ -305,7 +311,7 @@ function uniformsFor(map: maplibregl.Map, nowMs: number, ghost: boolean, posScal
     u5: v4(unit(hexRgb(p.bMid[1])), day),
     u6: v4(unit(hexRgb(p.bTall[0])), p.windows > 0.5 ? 1 : 0),
     u7: v4(unit(hexRgb(p.bTall[3]))),
-    u8: v4(unit(roofF)),
+    u8: v4(unit(roofF), landmarksCover ? 1 : 0),
     u9: v4(unit(roofP)),
   };
 }
@@ -324,10 +330,16 @@ export function withPilotHidden(cur: Filter | undefined | null, ids: number[] | 
   return ['all', base ?? true, notPilot, ['to-boolean', TAG]];
 }
 
-function setOsmHidden(map: maplibregl.Map, ids: number[] | null) {
+/** Base-map features hidden by each 3D model (the pilot, the landmarks), combined into one filter. */
+const hiddenSets = new Map<string, number[]>();
+
+export function setOsmHiddenSet(map: maplibregl.Map, key: string, ids: number[] | null) {
+  if (ids && ids.length) hiddenSets.set(key, ids);
+  else hiddenSets.delete(key);
+  const all = [...new Set([...hiddenSets.values()].flat())].sort((a, b) => a - b);
   for (const id of OSM_LAYERS) {
     if (!map.getLayer(id)) continue;
-    const next = withPilotHidden(map.getFilter(id) as Filter | undefined, ids);
+    const next = withPilotHidden(map.getFilter(id) as Filter | undefined, all.length ? all : null);
     map.setFilter(id, next as maplibregl.FilterSpecification | null);
   }
 }
@@ -357,7 +369,7 @@ export default function createBuildings3dLayer(): LayerController {
     mb: index.tiles.reduce((a, t) => a + t.bytes, 0) / 1e6,
   } : null);
 
-  const syncOsm = () => { if (map) setOsmHidden(map, ctrl.visible && tiles.length && index ? index.osmHide : null); };
+  const syncOsm = () => { if (map) setOsmHiddenSet(map, 'pilot', ctrl.visible && tiles.length && index ? index.osmHide : null); };
 
   async function load() {
     if (loading || index) return;

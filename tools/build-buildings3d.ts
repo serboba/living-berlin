@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import unzipper from 'unzipper';
+import { decodeLandmarks, inOutline } from '../shared/landmarks3d.ts';
 
 export const ATOM_BASE = 'https://gdi.berlin.de/data/a_lod2/atom/';
 const USER_AGENT = 'living-berlin/0.1 (+https://github.com/serboba/berlin-experimental)';
@@ -161,41 +162,11 @@ export function triangulate(earcut: Earcut, rings: number[][], normal: [number, 
 }
 
 // ---------------------------------------------------------------- landmarks
-// LoD2 roofs are generalised standard forms, so a few landmarks get a named material (attr byte 3, see the web
-// layer's shader: no procedural windows, own colour) and two get hand-made geometry the model lacks:
-// the Fernsehturm (LoD2: an 18 m cylinder; here a lathe of the real profile with the 32 m steel sphere and antenna)
-// and the Reichstag's glass dome (not in LoD2). Ids are the cadastral building ids (gml:id), stable across updates.
-export const MAT = { none: 0, sandstone: 1, copper: 2, brick: 3, concrete: 4, steel: 5, glass: 6 } as const;
-interface Landmark { name: string; id: string; wall?: number; roof?: number; lathe?: { profile: [number, number][]; mat: number; base?: number; centre?: [number, number] }[]; dropModel?: boolean }
-const sphere = (zc: number, r: number, n = 14): [number, number][] =>
-  Array.from({ length: n + 1 }, (_, i) => { const a = -Math.PI / 2 + (Math.PI * i) / n; return [zc + r * Math.sin(a), r * Math.cos(a)] as [number, number]; });
-export const LANDMARKS: Landmark[] = [
-  {
-    name: 'Fernsehturm', id: 'DEBE01YYK0000B8a', dropModel: true,
-    lathe: [
-      // shaft (z, radius): 32 m wide at the foot, about 9 m under the sphere
-      { mat: MAT.concrete, profile: [[0, 16.5], [8, 14], [30, 11.2], [80, 8.4], [150, 6.4], [198, 5.4], [228, 5.0], [249, 4.6], [250, 2.4]] },
-      { mat: MAT.steel, profile: sphere(212, 16) },
-      { mat: MAT.concrete, profile: [[250, 2.4], [290, 1.7], [330, 1.1], [368, 0.35], [368.03, 0]] },
-    ],
-  },
-  {
-    name: 'Berliner Dom', id: 'DEBE01YYK000000D', wall: MAT.sandstone, roof: MAT.copper,
-    // LoD2 stops at the 43 m roof; add the drum, the copper main dome and the lantern (top ≈ 114 m)
-    lathe: [
-      { mat: MAT.sandstone, profile: [[38, 17], [62, 17], [62.01, 0]] },
-      { mat: MAT.copper, profile: [[62, 16.5], ...Array.from({ length: 10 }, (_, i) => { const t = (i + 1) / 10; return [62 + 34 * Math.sin((t * Math.PI) / 2), 16.5 * Math.cos((t * Math.PI) / 2) + 2.5 * t] as [number, number]; }), [96, 2.5], [108, 2.2], [114, 0]] },
-    ],
-  },
-  { name: 'Rotes Rathaus', id: 'DEBE01YYK00000wg', wall: MAT.brick },
-  { name: 'Brandenburger Tor', id: 'DEBE01YYK0001xqy', wall: MAT.sandstone, roof: MAT.copper },
-  {
-    name: 'Reichstag', id: 'DEBE01YYK0002MCN', wall: MAT.sandstone,
-    // dome: 40 m across, top 47 m above the ground, centred on the building
-    lathe: [{ mat: MAT.glass, base: 0, profile: Array.from({ length: 11 }, (_, i) => { const t = i / 10; return [24 + 23.5 * Math.sin((t * Math.PI) / 2), 20 * Math.cos((t * Math.PI) / 2)] as [number, number]; }) }],
-  },
-];
-const LANDMARK_BY_ID = new Map(LANDMARKS.map((l) => [l.id, l]));
+// Landmarks have their own detailed models (tools/build-landmarks3d.ts → web/src/assets/landmarks3d.bin.gz). LoD2
+// buildings under a landmark outline get material 255: the web layer drops them while the landmarks layer draws its
+// model (and shows them when it is switched off). Older pilot builds used materials 1–6 for a few landmarks; the
+// shader still understands them.
+export const MAT = { none: 0, sandstone: 1, copper: 2, brick: 3, concrete: 4, steel: 5, glass: 6, landmark: 255 } as const;
 
 /** Surface of revolution around (cx, cy): triangles (x, y, z in the source CRS, z above `ground`) + per-vertex normals. */
 export function lathe(cx: number, cy: number, ground: number, profile: [number, number][], seg = 32) {
@@ -237,7 +208,7 @@ function makeLocal(origin: [number, number]) {
 /** Pitched-roof class for the shader: 0 flat, 1 pitched. AdV roofType 1000 = Flachdach. */
 const isFlatRoof = (roofType: string) => roofType === '1000' || roofType === '';
 
-export function buildTileMesh(earcut: Earcut, buildings: Bldg[], origin: [number, number]): TileMesh {
+export function buildTileMesh(earcut: Earcut, buildings: Bldg[], origin: [number, number], covered: (b: Bldg) => boolean = () => false): TileMesh {
   const toLocal = makeLocal(origin);
   const P: number[] = [], Nn: number[] = [], At: number[] = [], I: number[] = [];
   const key = new Map<string, number>();
@@ -250,7 +221,7 @@ export function buildTileMesh(earcut: Earcut, buildings: Bldg[], origin: [number
     const flatRoof = isFlatRoof(b.roofType);
     const hM = Math.min(255, Math.round(b.height));
     key.clear(); // vertices are shared within a building only
-    const lm = LANDMARK_BY_ID.get(b.id);
+    const lmMat = covered(b) ? MAT.landmark : MAT.none;
     const emit = (x: number, y: number, z: number, n: number[], kind: number, mat: number) => {
       const q = [Math.round(x * POS_SCALE), Math.round(y * POS_SCALE), Math.round(z * POS_SCALE)];
       if (q.some((v) => v < -32767 || v > 32767)) throw new Error(`vertex out of Int16 range in ${b.id}: ${q}`);
@@ -266,18 +237,6 @@ export function buildTileMesh(earcut: Earcut, buildings: Bldg[], origin: [number
       }
       I.push(vi);
     };
-    if (lm?.lathe) {
-      let sx = 0, sy = 0, c = 0;
-      for (const p of b.polys) if (p.kind === 'ground') for (let i = 0; i < p.rings[0].length; i += 3) { sx += p.rings[0][i]; sy += p.rings[0][i + 1]; c++; }
-      for (const part of lm.lathe) {
-        const { tri, nrm } = lathe(sx / c, sy / c, 0, part.profile);
-        for (let i = 0; i < tri.length; i += 3) {
-          const [x, y] = toLocal(tri[i], tri[i + 1]);
-          emit(x, y, tri[i + 2], [nrm[i], nrm[i + 1], nrm[i + 2]], 0, part.mat);
-        }
-      }
-      if (lm.dropModel) continue;
-    }
     for (const p of b.polys) {
       if (p.kind === 'ground') continue;
       // reproject first (the plane is then in local metres)
@@ -291,7 +250,7 @@ export function buildTileMesh(earcut: Earcut, buildings: Bldg[], origin: [number
       // RoofSurfaces that are actually vertical (dormer cheeks etc.) are walls for shading purposes
       const kind = p.kind === 'wall' || Math.abs(n[2]) < 0.2 ? 0 : flatRoof || n[2] > 0.985 ? 1 : 2;
       const tri = triangulate(earcut, rings, n);
-      const mat = (kind === 0 ? lm?.wall : lm?.roof) ?? MAT.none;
+      const mat = lmMat;
       for (let i = 0; i < tri.length; i += 3) emit(tri[i], tri[i + 1], tri[i + 2], n, kind, mat);
     }
   }
@@ -400,6 +359,22 @@ async function main() {
   const raw = path.join(out, 'raw');
   fs.mkdirSync(raw, { recursive: true });
   const earcut: Earcut = (await import('earcut' as string)).default;
+  // landmark outlines (lon/lat rings) from the committed landmarks asset
+  let lmOutlines: [number, number][][][] = [];
+  const lmIds = new Set<string>();
+  const lmFile = 'web/src/assets/landmarks3d.bin.gz';
+  if (fs.existsSync(lmFile)) {
+    const lms = decodeLandmarks(new Uint8Array(zlib.gunzipSync(fs.readFileSync(lmFile)))).header.landmarks;
+    lmOutlines = lms.map((l) => l.outline);
+    for (const l of lms) for (const id of l.lod2Ids ?? []) lmIds.add(id);
+  }
+  const covered = (b: Bldg) => {
+    if (lmIds.has(b.id)) return true;
+    const c = footprintCentre(b);
+    if (!c) return false;
+    const [lon, lat] = utm33ToLonLat(c[0], c[1]);
+    return lmOutlines.some((o) => inOutline(o, lon, lat));
+  };
 
   process.stdout.write('OSM buildings in the pilot (OpenFreeMap z13/z14)… ');
   const osm = await osmSplit(bbox);
@@ -430,7 +405,7 @@ async function main() {
       process.stdout.write(`${all.length} buildings, ${inside.length} in pilot… `);
       if (!inside.length) { console.log('skip'); if (!process.argv.includes('--keep-raw')) fs.rmSync(zip); continue; }
       const origin = utm33ToLonLat(e * 1000 + 500, n * 1000 + 500);
-      const mesh = buildTileMesh(earcut, inside, origin);
+      const mesh = buildTileMesh(earcut, inside, origin, covered);
       const gz = zlib.gzipSync(encodeTile(mesh), { level: 9 });
       const file = `${id}.bin.gz`;
       fs.writeFileSync(path.join(out, file), gz);

@@ -38,6 +38,8 @@ export interface Landmark3dInfo {
   outline: [number, number][][];
   /** OpenFreeMap building feature ids (z14 tiles) covered by the model */
   osmHide: number[];
+  /** LoD2 building ids (gml:id) the model uses: the LoD2 pilot drops them while the model is drawn */
+  lod2Ids?: string[];
   /** where the geometry comes from (shown in the layer stats / NOTES) */
   sources: string[];
 }
