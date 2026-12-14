@@ -194,7 +194,8 @@ export default function createStationsLayer(): LayerController {
         if (named.length) {
           const la = Math.round(255 * clamp01((zoom - (LABEL_Z - 0.3)) / 0.5));
           out.push(new TextLayer<Stn>({
-            id: 'stations-names', data: named,
+            id: 'stations-names', data: named, pickable: true,
+            onHover: (info: PickingInfo) => { hovered = info.index >= 0 ? (info.object as Stn) : null; },
             getPosition: (d: Stn) => [d.lon, d.lat], getText: (d: Stn) => d.name,
             getPixelOffset: (d: Stn) => [(d.kind === 'su' ? 1.95 : 1) * px / 2 + 6, 0],
             getTextAnchor: 'start', getAlignmentBaseline: 'center',
@@ -238,7 +239,7 @@ export default function createStationsLayer(): LayerController {
     /** A tap on a station opens its departures (ui/search.ts listens); no info card. */
     select(info: PickingInfo) {
       const id = info.layer?.id;
-      if (id !== 'stations-icons' && id !== 'stations-stops') return null;
+      if (id !== 'stations-icons' && id !== 'stations-stops' && id !== 'stations-names') return null;
       const s = info.object as Stn | undefined;
       if (s) window.dispatchEvent(new CustomEvent('lb:open-station', { detail: { id: s.id } }));
       return null;
