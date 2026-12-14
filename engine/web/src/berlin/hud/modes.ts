@@ -55,10 +55,9 @@ function stub(fleet: Fleet, changed: () => void): FocusModule {
 }
 
 export function createModes(fleet: Fleet, changed: () => void, say: (s: string) => void, search: { input: (q: string) => void; focus: () => void }) {
-  // transit/focus.ts where it knows the mode; the stand-in for the rest (it has no Regional or Ferry view yet)
+  // transit/focus.ts for every mode it knows (all of them now, S-Bahn, Regional and Ferry included); the stand-in only if it is missing
   const local = stub(fleet, changed), ext = focusModule;
-  // transit/focus.ts's S-Bahn view also keeps regional trains, so S-Bahn stays with the stand-in to keep Regional separate.
-  const extKnows = (m: FocusMode) => !!ext && m !== 'sbahn' && (ext.isFocusId ? ext.isFocusId(m) : true);
+  const extKnows = (m: FocusMode) => !!ext && (ext.isFocusId ? ext.isFocusId(m) : true);
   let cur: FocusMode = ext?.getFocus?.() ?? 'all', mine = false;
   const counts = new Map<FocusMode, HTMLElement>();
   const btns = VIEWS.map((v) => {
