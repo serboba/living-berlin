@@ -1,0 +1,10 @@
+// Cloudflare Pages front door for living-berlin.pages.dev.
+// The app itself is the "living-berlin" Worker (../wrangler.jsonc): it serves the built site and /api/* from its Hub
+// Durable Object, which Pages can't host. This Pages project only forwards every request to that Worker over a
+// service binding, so there is one build and one deploy to keep current. Set up: see NOTES.md, "pages.dev".
+{
+  "name": "living-berlin",
+  "pages_build_output_dir": "./public",
+  "compatibility_date": "2026-12-01",
+  "services": [{ "binding": "APP", "service": "living-berlin" }]
+}

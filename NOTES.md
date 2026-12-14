@@ -280,3 +280,25 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 - Stations layer (`layers/feeds/stations.ts`): BVG U/S markers from zoom 12, names from 14 (CPU declutter), tram/bus
   stops as dots from 15.5 (earlier in Tram/Bus focus views), names on hover; a tap opens the departures board.
 - `TransitEngine.times()` is public now (used by the search).
+
+## pages.dev front door (Dec 2026)
+
+Goal: a nicer public URL, living-berlin.pages.dev. A Pages project can't run the Hub Durable Object, so the app stays
+the `living-berlin` Worker and `pages/` is only a forwarder: `pages/functions/[[path]].ts` passes every request to the
+Worker through a service binding (`APP` → `living-berlin`, see `pages/wrangler.jsonc`). No second build: the Worker
+still serves the site (assets fallback in cf/worker.ts) and /api/*. Tested locally with `wrangler pages dev` against
+`wrangler dev`: /, /api/status, /data/* and /healthz all forward.
+
+One-time setup (human, Cloudflare dashboard):
+1. Workers & Pages → Create → Pages → Connect to Git → `serboba/living-berlin`.
+2. Project name `living-berlin` (this sets the subdomain; it can't be changed later).
+3. Production branch: the branch the Worker deploys from. Build command: leave empty. Build output directory:
+   `public`. Root directory (advanced): `pages`.
+4. Save and deploy. The `APP` service binding comes from pages/wrangler.jsonc; if the dashboard doesn't pick it up,
+   add it under the Pages project → Settings → Bindings → Service binding: name `APP`, service `living-berlin`.
+If the name `living-berlin` is refused because the Worker already uses it, rename the Worker in ../wrangler.jsonc
+(e.g. `living-berlin-app`) and the `service` in pages/wrangler.jsonc to match. The Hub then starts empty once; it
+only caches feeds.
+
+Cost: every request is also a Pages Function invocation (free plan: 100k/day, shared with Workers), so a visit counts
+roughly twice. A custom domain on the Worker avoids that and enables edge caching.
