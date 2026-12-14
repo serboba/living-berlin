@@ -1,7 +1,7 @@
 // Cloudflare Workers config. Deploys run from GitHub Actions (.github/workflows/ci.yml); see NOTES.md.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "living-berlin-app",
+  "name": "living-berlin",
   "main": "cf/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
