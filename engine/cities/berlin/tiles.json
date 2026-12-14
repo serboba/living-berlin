@@ -1,9 +1,9 @@
 {
-  "version": "0cd3178db1",
-  "tag": "city-tiles-0cd3178db1",
-  "url": "https://github.com/serboba/living-berlin/releases/download/city-tiles-0cd3178db1/city-tiles.tar.gz",
-  "sha256": "0dc72c8f67ec998ff4caeba5d87bb6f071ca0fc592d2f50911d5f0a47c465f04",
-  "bytes": 212840107,
+  "version": "0a6d18ac1f",
+  "tag": "city-tiles-0a6d18ac1f",
+  "url": "https://github.com/serboba/living-berlin/releases/download/city-tiles-0a6d18ac1f/city-tiles.tar.gz",
+  "sha256": "b83ff8528a590cfa2870feb24a51e35660d46e4fa17501e2ae2071c79e5121bb",
+  "bytes": 253444937,
   "files": 9856,
   "built": "2026-12-14"
 }

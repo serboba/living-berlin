@@ -80,14 +80,17 @@ for o in fp:
             if t.get('intermittent') != 'yes': L['water'].append((g, t.get('water', ''), t.get('name', ''), t.get('salt', ''), t.get('tidal', '')))
         elif mm in ('pier', 'breakwater', 'quay', 'groyne'): L['pier'].append((g, mm, t.get('floating', '')))
         elif cls: L['area'].append((g, cls, t.get('name', ''), t.get('sport', '')))
-        if 'building:part' in t: L['part'].append((g, dict((x.k, x.v) for x in t)))
+        if 'building:part' in t:
+            if t.get('building:part') != 'no': L['part'].append((g, dict((x.k, x.v) for x in t)))
         elif b:
             nm = t.get('name', '')
             ht = t.get('height', '')
             lv = t.get('building:levels', '')
             rs = t.get('roof:shape', '')
             if nm: L['named_building'].append((g, nm, b, ht, t.get('wikidata', '')))
-            L['osm_building'].append((g, b, nm, ht, lv, rs))
+            # the Simple 3D Buildings tags (roof shape and height, min_height, colours, materials) for the bake's roofs
+            td = {x.k: x.v for x in t if x.k.startswith(('roof:', 'building:')) or x.k in ('min_height', 'height', 'wikidata')}
+            L['osm_building'].append((g, b, nm, ht, lv, rs, td))
         if poi:
             r = g.representative_point(); L['poi'].append((r.x, r.y, poi[0], poi[1], t['name'], t.get('wikidata', ''), g.area, 'a%d' % o.id))
 print({k: len(v) for k, v in L.items()}, round(time.time() - t0), flush=True)

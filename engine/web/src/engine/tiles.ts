@@ -9,6 +9,8 @@ import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } fro
 
 export interface CityMeta {
   lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string;
+  /** Resting level of the city's water plane, m above sea level (bake.json water_level). Inland cities set it near their rivers, so water within a few metres of it mirrors the city. */
+  waterLevel?: number;
   tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]>; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[];
 }
 type Decoded = { head: any; s: Sections; bytes: number };
@@ -47,7 +49,7 @@ export class City {
     return new Promise((ok, no) => { const id = ++this.jid; this.jobs.set(id, { ok, no }); this.workers[id % this.workers.length].postMessage({ id, url: new URL(url, location.href).href }); });
   }
   async init(onProgress: (s: string) => void) {
-    this.meta = await (await cityFetch('/city/meta.json', { cache: 'no-cache' })).json(); this.version = this.meta.v ?? this.meta.built;
+    this.meta = await (await cityFetch('/city/meta.json', { cache: 'no-cache' })).json(); this.version = this.meta.v ?? this.meta.built; U.uTide.value = this.meta.waterLevel ?? 0;
     for (const [k, v] of Object.entries(this.meta.tiles)) this.have[k] = new Set(v.map(([x, y]) => `${x}_${y}`));
     onProgress('terrain');
     const m = this.meta, h = decodeHeight(await (await cityFetch('/city/height.bin?v=' + this.version)).arrayBuffer(), m.gw, m.gh);
@@ -61,7 +63,7 @@ export class City {
       shore.uShore.value = st; shore.uShoreBox.value.set(x, z, w, hh);
     } catch { /* sea still renders, without depth tint */ }
     const sg = new THREE.PlaneGeometry(260000, 260000, 1, 1); sg.rotateX(-Math.PI / 2); { const a = sg.getAttribute('position'), q = new Float32Array(a.count * 4); for (let i = 0; i < a.count; i++) q.set([a.getX(i), a.getY(i), a.getZ(i), 0], i * 4); sg.setAttribute('pos4', new THREE.BufferAttribute(q, 4)); }
-    this.sea = new THREE.Mesh(sg, this.mats.sea); this.sea.frustumCulled = false; this.sea.renderOrder = 9; /* after the land, so hidden water costs nothing */ this.group.add(this.sea);
+    this.sea = new THREE.Mesh(sg, this.mats.sea); this.sea.frustumCulled = false; /* a city with no open sea in its shore raster has no sea plane, which would otherwise flood ground below the water level */ if (this.shoreData && !this.shoreData.some((v) => v > 0)) this.sea.visible = false; this.sea.renderOrder = 9; /* after the land, so hidden water costs nothing */ this.group.add(this.sea);
   }
   height(x: number, z: number): number {
     const m = this.meta, fx = Math.min(Math.max((x - m.gx0) / m.cell, 0), m.gw - 1.001), fn = Math.min(Math.max((-z - m.gn0) / m.cell, 0), m.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, H = this.heightData, o = j * m.gw + i;
@@ -207,6 +209,23 @@ export class City {
       }
     }
     return best ?? wide;
+  }
+  /** Does a tall building (over 30 m) stand between a and b? For labels: a name behind a dome or tower is hidden. */
+  occluded(a: THREE.Vector3, b: THREE.Vector3, skip = ''): boolean {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz); if (len < 1) return false;
+    for (const t of this.tiles.values()) {
+      if (!t.info || t.state !== 2 || this.frame - t.used > 5) continue;
+      let T = (t as any).tallBox as Float32Array | undefined;
+      if (!T) { const I = t.info, o: number[] = []; for (let k = 0; k < I.length; k += 7) if ((I[k + 5] - I[k + 4]) / 4 > 30) o.push(t.cx + I[k] / 4, t.cz - I[k + 3] / 4, t.cx + I[k + 2] / 4, t.cz - I[k + 1] / 4, I[k + 4] / 4, I[k + 5] / 4, I[k + 6]); T = (t as any).tallBox = new Float32Array(o); }
+      for (let k = 0; k < T.length; k += 7) {
+        if (skip && t.names?.[T[k + 6]] === skip) continue;
+        let lo = 0, hi = 0.97, u = (T[k] - a.x) / dx, v = (T[k + 2] - a.x) / dx; lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v));
+        u = (T[k + 1] - a.z) / dz; v = (T[k + 3] - a.z) / dz; lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v));
+        u = (T[k + 4] - a.y) / dy; v = (T[k + 5] - a.y) / dy; lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v));
+        if (lo <= hi && (hi - lo) * len > 4) return true;
+      }
+    }
+    return false;
   }
   /** Where a ray meets the ground (or water). */
   ground(ray: THREE.Ray, out = new THREE.Vector3()): THREE.Vector3 | null {

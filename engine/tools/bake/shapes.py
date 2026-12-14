@@ -2,8 +2,11 @@
 
 bake.json:  "gtfs": ["https://.../gtfs.zip", ...]   (tools/bake/world.sh downloads them to .geo/<city>/misc/gtfs_<n>.zip)
 Rail, metro and tram routes are keyed by route_id, buses by their short name: a vehicle feed that reports the same
-route_id has its trains drawn on these lines."""
-import sys, os, re, json, csv, io, zipfile, gzip, collections, numpy as np, shapely
+route_id has its trains drawn on these lines. Where OpenStreetMap maps the track a line follows as a tunnel or a
+bridge, the line goes under the ground (flag 1: 12 m down for a metro, 8 m for other rail) or up on a viaduct
+(flag 2: 6 m over the ground), as Boston's recipe does with its LiDAR."""
+import sys, os, re, json, csv, io, zipfile, gzip, pickle, collections, numpy as np, shapely
+from shapely import STRtree
 from shapely.geometry import box
 from scipy import ndimage
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
@@ -26,6 +29,19 @@ def height(x, n):
     return (HG[j, i] * (1 - a) + HG[j, i + 1] * a) * (1 - b) + (HG[j + 1, i] * (1 - a) + HG[j + 1, i + 1] * a) * b
 
 LIMIT = box(X0 - 2000, N0 - 2000, X1 + 2000, N1 + 2000)
+_L = pickle.load(open(GEO + '/osm/layers.pkl', 'rb')) if os.path.exists(GEO + '/osm/layers.pkl') else {}
+FAM = {'subway': {'subway', 'light_rail'}, 'lightrail': {'light_rail', 'tram', 'subway'}, 'commuter': {'rail', 'light_rail', 'narrow_gauge'}}
+TRK = {f: [(g, br, tn) for g, k, br, tn, *_ in _L.get('rail', []) if k in ks] for f, ks in FAM.items()}
+TTR = {f: STRtree([t[0] for t in v]) for f, v in TRK.items() if v}
+del _L
+def flags(p, typ):
+    """Underground and on-a-bridge, per sampled point, from the OSM track nearest to it."""
+    u = np.zeros(len(p), bool); b = np.zeros(len(p), bool)
+    if typ not in TTR: return u, b
+    idx = TTR[typ].query_nearest(shapely.points(p), max_distance=22, all_matches=False)
+    for i, k in idx.T: _, br, tn = TRK[typ][k]; u[i] = tn; b[i] = br and not tn
+    u = ndimage.binary_closing(ndimage.binary_opening(u, iterations=1), iterations=3); b = ndimage.binary_closing(b, iterations=2) & ~u
+    return u, b
 rail, bus = {}, {}
 
 def clip_ls(g):
@@ -91,10 +107,12 @@ def load_gtfs(zip_path):
                 if mode != 'bus':
                     m = max(2, int(g.length / 40) + 1)
                     p = shapely.get_coordinates(shapely.line_interpolate_point(g, np.linspace(0, g.length, m)))
-                    yy = ndimage.gaussian_filter1d(height(p[:, 0], p[:, 1]) + 0.4, 1.5, mode='nearest')
+                    z = height(p[:, 0], p[:, 1]); u, b = flags(p, mode)
+                    z = np.where(u, z - (12 if mode == 'subway' else 8), np.where(b, z + 6, z + 0.4))
+                    yy = ndimage.gaussian_filter1d(z, 1.5, mode='nearest'); fl = u.astype(int) + 2 * b
                     col = '#' + r['route_color'] if re.fullmatch(r'[0-9A-Fa-f]{6}', r.get('route_color') or '') else DEFAULT[mode]
                     R = rail.setdefault(rid, dict(color=col, name=r.get('route_long_name') or r.get('route_short_name') or rid, type=mode, lines=[]))
-                    R['lines'].append([round(float(val), 1) for row in zip(p[:, 0], -p[:, 1], yy, np.zeros(len(p), int)) for val in row])
+                    R['lines'].append([round(float(val), 1) for row in zip(p[:, 0], -p[:, 1], yy, fl) for val in row])
                 else:
                     coords = shapely.get_coordinates(g)
                     L_ = []

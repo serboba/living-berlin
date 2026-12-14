@@ -10,6 +10,12 @@ areas.geojson beside it (see docs/NEW_CITY.md).
     f/{x}_{y}.bin                 ground, 4 km far LOD
     b/{x}_{y}.bin  m/  l/         buildings: full, mid, far (4 km)
     t/{x}_{y}.bin                 trees + street lights
+
+Optional inputs a city's own recipe can leave in GEO (see cities/berlin/bake.sh):
+    mesh/{tx}_{ty}.pkl            measured building meshes (an official 3D model, curated landmarks), drawn first; any
+                                  Overture/OSM footprint they cover is left out. Format in cities/berlin/bake/meshes.py.
+    trees.npz                     a tree register (x, n, h, c): replaces OSM tree nodes where it has trees
+    labels.json                   names to put on buildings: replaces wrong or misplaced POI labels under them
 """
 import sys, os, json, struct, pickle, gzip, math, time, collections, traceback, re
 import numpy as np, shapely, mapbox_earcut as earcut
@@ -21,6 +27,7 @@ from rasterio.transform import Affine
 from multiprocessing import Pool
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from geo import *
+import roofs
 
 GEO, OUT = sys.argv[1], sys.argv[2]
 # what only someone local knows, all optional: {"fresh": [names of dammed or fresh water], "dense": [area names], "landmarks": [[regex, style, tint]]}
@@ -384,15 +391,15 @@ def parse_num(s):
 
 # OSM buildings lookup for heights, levels, names, and building type
 OB = []
-for g, btype, nm, ht, lv, rs in L.get('osm_building', []):
+for g, btype, nm, ht, lv, rs, *td in L.get('osm_building', []):
     h = parse_num(ht)
     fl = parse_num(lv)
     if h is None and fl: h = fl * 3.2 + 1.2
-    OB.append((g, g.representative_point(), btype or '', nm or '', h, fl, rs or ''))
+    OB.append((g, g.representative_point(), btype or '', nm or '', h, fl, rs or '', td[0] if td else {}))
 OTREE = STRtree([x[1] for x in OB]) if OB else None
 
-rows = con.execute(f"select height, num_floors, min_height, roof_shape, subtype, class, has_parts, name, wkb from '{GEO}/overture/building.parquet'").fetchall()
-bg = shapely.from_wkb([bytes(r[8]) for r in rows]) if rows else np.array([], dtype=object)
+rows = con.execute(f"select height, num_floors, min_height, roof_shape, roof_height, subtype, class, has_parts, name, wkb from '{GEO}/overture/building.parquet'").fetchall()
+bg = shapely.from_wkb([bytes(r[9]) for r in rows]) if rows else np.array([], dtype=object)
 if len(bg):
     bg = shapely.transform(bg, lambda c: np.column_stack(fwd(c[:, 0], c[:, 1])))
 cent = shapely.get_coordinates(shapely.centroid(bg)) if len(bg) else np.zeros((0, 2))
@@ -400,7 +407,45 @@ bt = np.floor(cent / TILE).astype(int) if len(bg) else np.zeros((0, 2), int)
 BYT = collections.defaultdict(list)
 for k, (a, b) in enumerate(bt): BYT[(int(a), int(b))].append(k)
 BAREA = shapely.area(bg) if len(bg) else np.zeros(0)
+rows = [r[:9] for r in rows]   # the geometry bytes are in bg now; keeping them doubles what every worker copies
 log('overture buildings', len(rows), 'osm buildings', len(OB), 'areas', len(HOODS))
+
+# OpenStreetMap building:parts (Simple 3D Buildings), each given to the Overture footprint that holds its centre.
+# A footprint with parts is drawn as its parts; a part no footprint holds (a tower on a bridge, a gate) stands alone.
+PARTS = [(p, tg) for g, tg in L.get('part', []) for p in polys(g) if p.area > 1]
+BPARTS = collections.defaultdict(list); ORPH = collections.defaultdict(list)
+if PARTS:
+    ppt = shapely.point_on_surface(np.array([p for p, _ in PARTS], dtype=object))
+    hit = STRtree(bg).query(ppt, predicate='within') if len(bg) else np.zeros((2, 0), int)
+    host = {}
+    for i, k in zip(*hit):
+        if i not in host or BAREA[k] < BAREA[host[i]]: host[i] = k
+    for i, (p, tg) in enumerate(PARTS):
+        if i in host: BPARTS[int(host[i])].append(i)
+        else: q = shapely.get_coordinates(ppt[i])[0]; ORPH[(int(q[0] // TILE), int(q[1] // TILE))].append(i)
+log('building parts', len(PARTS), 'in', len(BPARTS), 'footprints,', sum(len(v) for v in ORPH.values()), 'standing alone')
+
+# measured meshes from a city's own recipe, one file per tile (read by the worker that bakes the tile)
+MESH_DIR = GEO + '/mesh'
+def meshes_at(tx, ty):
+    f = f'{MESH_DIR}/{tx}_{ty}.pkl'
+    return pickle.load(open(f, 'rb')) if os.path.exists(f) else []
+log('mesh tiles', len(os.listdir(MESH_DIR)) if os.path.isdir(MESH_DIR) else 0)
+
+# a tree register (Berlin: Baumbestand), bucketed by tile, and the 500 m cells it covers
+TREG = collections.defaultdict(list); TCOV = set()
+if os.path.exists(GEO + '/trees.npz'):
+    _t = np.load(GEO + '/trees.npz'); _x, _n, _h, _c = _t['x'], _t['n'], _t['h'], _t['c']
+    _k = np.floor(np.column_stack([_x, _n]) / TILE).astype(int)
+    order = np.lexsort((_k[:, 1], _k[:, 0])); _k = _k[order]; brk = np.flatnonzero(np.any(np.diff(_k, axis=0) != 0, axis=1)) + 1
+    for a, b in zip(np.r_[0, brk], np.r_[brk, len(_k)]):
+        j = order[a:b]; TREG[(int(_k[a, 0]), int(_k[a, 1]))] = np.column_stack([_x[j], _n[j], _h[j], _c[j]]).astype('f4')
+    cells = np.unique(np.floor(np.column_stack([_x, _n]) / 500).astype(int), axis=0)
+    for cx, cy in cells:
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1): TCOV.add((int(cx) + dx, int(cy) + dy))
+    log('tree register', len(_x), 'trees in', len(TREG), 'tiles')
+def in_treg(x, n): return (int(x // 500), int(n // 500)) in TCOV
 
 def hood_at(x, n):
     r = HTREE.query(shapely.points(x, n), predicate='within'); return HOODS[r[0]][0] if len(r) else ''
@@ -428,10 +473,22 @@ def landmark(nm):
 def rnd01(x, n): return (math.sin(x * 12.9898 + n * 78.233) * 43758.5453) % 1.0
 class BMesh:
     def __init__(s): s.p = []; s.a = []; s.i = []; s.n = 0
-    def add(s, v, base, sty, rnd, idx, top, ox, on, tint=0):
+    def add(s, v, base, sty, rnd, idx, top, ox, on, tint=0, attr=None):
+        """attr: per-vertex (n, 4) bytes that replace the uniform style, seed, height and tint (measured materials);
+        rnd may be an int, taken as the raw seed byte (it then carries colour bits for the surface styles)."""
         q = np.empty((len(v), 4), 'i2'); q[:, 0] = np.clip(np.round((v[:, 0] - ox) * Q), -32767, 32767); q[:, 1] = np.clip(np.round(v[:, 2] * Q), -32767, 32767)
         q[:, 2] = np.clip(np.round(-(v[:, 1] - on) * Q), -32767, 32767); q[:, 3] = np.clip(np.round((v[:, 2] - base) * 8), -32767, 32767)
-        a = np.tile(np.array([sty, int(rnd * 255), min(255, int(round(top - base))), tint], 'u1'), (len(v), 1))
+        if attr is not None:
+            a = np.asarray(attr, 'u1'); t3 = np.asarray(idx, 'i8').reshape(-1, 3)
+            # attributes cannot be flat-interpolated (Direct3D emulates that), so a triangle whose corners carry different
+            # materials or colours gets corners of its own, all with its first corner's attributes
+            mix_ = np.any(a[t3[:, 0]] != a[t3[:, 1]], 1) | np.any(a[t3[:, 0]] != a[t3[:, 2]], 1)
+            if mix_.any():
+                tm = t3[mix_]; nv = len(v); v = np.concatenate([v, v[tm.reshape(-1)]]); a = np.concatenate([a, np.repeat(a[tm[:, 0]], 3, 0)])
+                t3 = t3.copy(); t3[mix_] = nv + np.arange(len(tm) * 3).reshape(-1, 3); idx = t3
+                q = np.empty((len(v), 4), 'i2'); q[:, 0] = np.clip(np.round((v[:, 0] - ox) * Q), -32767, 32767); q[:, 1] = np.clip(np.round(v[:, 2] * Q), -32767, 32767)
+                q[:, 2] = np.clip(np.round(-(v[:, 1] - on) * Q), -32767, 32767); q[:, 3] = np.clip(np.round((v[:, 2] - base) * 8), -32767, 32767)
+        else: a = np.tile(np.array([sty, rnd if isinstance(rnd, (int, np.integer)) else int(rnd * 255), min(255, max(0, int(round(top - base)))), tint], 'u1'), (len(v), 1))
         s.p.append(q); s.a.append(a); s.i.append(np.asarray(idx, 'i8').reshape(-1) + s.n); s.n += len(v)
     def secs(s, pre=''):
         if not s.n: return {}
@@ -448,6 +505,15 @@ def extrude(p, z0, z1, below=4.0):
         A = v[t]; cr = (A[:, 1, 0] - A[:, 0, 0]) * (A[:, 2, 1] - A[:, 0, 1]) - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]); t = np.where((cr < 0)[:, None], t[:, ::-1], t)
         V.append(np.column_stack([v, np.full(len(v), z1)])); I.append(t + n)
     return np.concatenate(V), np.concatenate([x.reshape(-1) for x in I])
+def cluster(v, f, g, attr=None):
+    """Vertex-cluster simplification (as Boston's bake): keeps silhouettes and setbacks at a fraction of the triangles."""
+    key = np.round(v / g).astype('i8'); u, inv_ = np.unique(key, axis=0, return_inverse=True); inv_ = inv_.reshape(-1); cnt = np.bincount(inv_, minlength=len(u)).astype('f8')
+    nv = np.column_stack([np.bincount(inv_, weights=v[:, k], minlength=len(u)) / cnt for k in range(3)]); nv[:, 2] = np.where(np.bincount(inv_, weights=(v[:, 2] <= v[:, 2].min() + .01), minlength=len(u)) > 0, v[:, 2].min(), nv[:, 2])
+    f2 = inv_[np.asarray(f).reshape(-1, 3)]; ok = (f2[:, 0] != f2[:, 1]) & (f2[:, 1] != f2[:, 2]) & (f2[:, 0] != f2[:, 2]); f2 = f2[ok]
+    if len(f2) < 4 or len(f2) > .9 * (len(f) // 3 if np.ndim(f) == 1 else len(f)): return v, f, attr
+    na = None
+    if attr is not None: na = np.zeros((len(u), 4), 'u1'); na[inv_] = attr
+    _, ui = np.unique(np.sort(f2, axis=1), axis=0, return_index=True); return nv, f2[np.sort(ui)].astype('i4').reshape(-1), na
 def obb(p):
     r = shapely.minimum_rotated_rectangle(p)
     if r.geom_type != 'Polygon': return None
@@ -489,6 +555,13 @@ LIGHTS = {k: np.array(v[:1200]) for k, v in LIGHTS.items()}
 # Canopy areas for organic tree synthesis in woods, parks & nature reserves 
 CANOPY_DENSITY = {'wood': 18.0, 'park': 28.0, 'reserve': 34.0, 'golf': 48.0, 'scrub': 42.0, 'cemetery': 38.0}
 
+SURF0 = 10   # building style of the first surface material (roofs.SURF): no procedural windows, explicit colour
+def part_tags(tg, fallback):
+    """The tags that shape a footprint: its own, falling back to the building's for what it does not say."""
+    if not fallback: return tg
+    d = dict(fallback); d.update({k: v for k, v in tg.items() if v})
+    return d
+
 def building_tile(tx, ty):
     x0, n0 = tx * TILE, ty * TILE; ox, on = x0 + 500, n0 + 500; bx = box(x0, n0, x0 + TILE, n0 + TILE)
     B, M = BMesh(), BMesh(); names = {}; info = []; tall = []
@@ -502,26 +575,108 @@ def building_tile(tx, ty):
             s = foot.simplify(2.5)
             if not s.is_valid or s.geom_type != 'Polygon': s = Polygon(c)
             v, i = extrude(Polygon(s.exterior), z0, top, 3)
-        M.add(v, z0, sty, r, i, top, ox, on, tint); tall.append((v, z0, sty, r, i, top, foot.area, tint))
+        M.add(v, z0, sty, r, i, top, ox, on, tint); tall.append((v, z0, sty, r, i, top, foot.area, tint, None))
+    def emit_form(v, f, z0, top, sty, r, tint, attr, area):
+        """The real form, simplified, for the mid and far tiles: anything that shapes the skyline keeps it at every distance."""
+        vs, fs_, at = cluster(v, f, 1.1 if top - z0 > 60 else 1.5, attr) if len(f) > 360 else (v, f, attr)
+        M.add(vs, z0, sty, r, fs_, top, ox, on, tint, attr=at); tall.append((vs, z0, sty, r, fs_, top, area, tint, at))
     def rec(x_0, n_0, x_1, n_1, z0, top, name):
         k = 0
         if name: k = names.setdefault(name, len(names) + 1)
         info.append([round((x_0 - ox) * 4), round((n_0 - on) * 4), round((x_1 - ox) * 4), round((n_1 - on) * 4), round(z0 * 4), round(top * 4), k])
+    def osm_at(g):
+        """Name, type, height, levels and Simple 3D tags of the OSM buildings whose centres lie in footprint g."""
+        nm, ty_, h, fl, td = '', '', None, None, {}
+        if OTREE is not None:
+            for j in OTREE.query(g, predicate='intersects'):
+                _, _, bt_, nm_, h_, fl_, _, td_ = OB[j]
+                if nm_ and not nm: nm = nm_
+                if bt_ and bt_ != 'yes' and not ty_: ty_ = bt_
+                if h_ and (h is None or h_ > h): h, td = h_, td_ or td
+                elif td_ and not td: td = td_
+                if fl_ and (fl is None or fl_ > fl): fl = fl_
+        return nm, ty_, h, fl, td
+    def emit_parts(items, z0, sty, r, tint, fb_tags, h_def):
+        """Walls and roofs of footprints with Simple 3D tags. items: (polygon, tags). Returns (V, I, attr, top) of all."""
+        acc_v, acc_i, acc_a, n, top_all = [], [], [], 0, z0
+        for p, tg in items:
+            t = part_tags(tg, fb_tags)
+            d = roofs.dims(t, h_def)
+            if d is None: continue
+            mh, top, sh, rh = d
+            wst = sty
+            wm = (t.get('building:material') or '').lower()
+            if wm in roofs.WALL_STYLE and tint == 0: wst = STY[roofs.WALL_STYLE[wm]]
+            wc = roofs.wall_colour(t); wt = roofs.cube(wc) if (wc and tint == 0) else tint
+            try: wl, rf = roofs.part_mesh(p, z0, mh, top, sh, rh, t.get('roof:orientation'), t.get('roof:direction'))
+            except Exception: wl, rf = roofs.part_mesh(p, z0, mh, top, 'flat')
+            for mesh, is_roof in ((wl, False), (rf, True)):
+                if mesh is None: continue
+                v, i = mesh
+                rm = roofs.roof_material(t, sh) if is_roof else None
+                if rm is not None:
+                    lo, hi = roofs.rgb565(rm[1]); at = np.tile(np.array([SURF0 + rm[0], lo, min(255, int(round(top))), hi], 'u1'), (len(v), 1))
+                else: at = np.tile(np.array([wst, int(r * 255), min(255, int(round(top))), wt], 'u1'), (len(v), 1))
+                B.add(v, z0, 0, 0, i, z0 + top, ox, on, attr=at)
+                acc_v.append(v); acc_i.append(np.asarray(i).reshape(-1) + n); acc_a.append(at); n += len(v)
+            top_all = max(top_all, z0 + top)
+        if not acc_v: return None
+        return np.concatenate(acc_v), np.concatenate(acc_i), np.concatenate(acc_a), top_all
+
+    # ---- measured meshes (official model, landmarks): drawn first; footprints they cover are left out
+    MS = meshes_at(tx, ty)
+    mask = None; T2 = Affine(2, 0, x0 - 20, 0, -2, n0 + TILE + 20)
+    if MS:
+        mask = np.zeros((520, 520), bool); allfeet = []
+        for m in MS:
+            v = m['v'].astype('f8'); f = m['f']; lo, hi = v.min(0), v.max(0)
+            if np.abs(v[:, :2] - [ox, on]).max() > 2040: continue
+            tri = v[f][:, :, :2]; ar2 = 0.5 * np.abs((tri[:, 1, 0] - tri[:, 0, 0]) * (tri[:, 2, 1] - tri[:, 0, 1]) - (tri[:, 1, 1] - tri[:, 0, 1]) * (tri[:, 2, 0] - tri[:, 0, 0]))
+            ok = ar2 > 0.5; feet = list(shapely.polygons(tri[ok])) if ok.any() else []
+            if m.get('outline') is not None: feet.append(m['outline'])
+            allfeet += feet
+            cx, cn = (lo[:2] + hi[:2]) / 2
+            z0 = float(height(v[:, 0], v[:, 1]).min()) if len(v) < 4000 else float(height(np.array([lo[0], hi[0], lo[0], hi[0], cx]), np.array([lo[1], lo[1], hi[1], hi[1], cn])).min())
+            V = v.copy(); V[:, 2] += z0; V[v[:, 2] < 0.35, 2] -= 4.0
+            h = float(hi[2]); top = z0 + h; r = rnd01(cx, cn); fa = float(min(ar2.sum(), (hi[0] - lo[0]) * (hi[1] - lo[1])))
+            nm = m.get('name') or ''
+            if not nm:
+                hull = shapely.convex_hull(shapely.multipoints(v[:, :2])); nm, oty, _, _, _ = osm_at(hull)
+            if m.get('mat') is not None:
+                col = m['rgb'].astype('u2'); c565 = ((col[:, 0] >> 3) << 11) | ((col[:, 1] >> 2) << 5) | (col[:, 2] >> 3)
+                attr = np.column_stack([SURF0 + m['mat'], c565 & 255, np.full(len(v), min(255, int(round(h)))), c565 >> 8]).astype('u1')
+                sty, tint = SURF0, 0
+            else:
+                attr = None; sty = STY[style(hood_at(cx, cn), h, fa, m.get('cls') or '', '', r)]; tint = 0
+            B.add(V, z0, sty, r, f, top, ox, on, tint, attr=attr)
+            rec(lo[0], lo[1], hi[0], hi[1], z0, top, nm)
+            if h > 2.5 and fa > 12:
+                if m.get('keep') or h > 26 or fa > 2200: emit_form(V, f, z0, top, sty, r, tint, attr, fa)
+                else:
+                    foot = shapely.convex_hull(shapely.multipoints(v[:, :2]))
+                    if foot.geom_type == 'Polygon' and foot.area > 5: emit_mid(foot, z0, z0 + h * .94, sty, r, tint)
+        if allfeet: mask = rasterize([(g, 1) for g in allfeet], out_shape=(520, 520), transform=T2, dtype='u1').astype(bool)
+        bld_geoms.extend(allfeet)
+    def covered_pt(g):
+        q = g.representative_point(); c_, r_ = int((q.x - x0 + 20) / 2), int((n0 + TILE + 20 - q.y) / 2)
+        return 0 <= c_ < 520 and 0 <= r_ < 520 and bool(mask[r_, c_])
+    def covered(g):
+        if mask is None: return False
+        lab = rasterize([(g, 1)], out_shape=(520, 520), transform=T2, dtype='u1').astype(bool)
+        return mask[lab].mean() > 0.22 if lab.any() else covered_pt(g)
 
     ks = BYT.get((tx, ty), [])
+    COV = {}
+    if mask is not None and ks:
+        lab = rasterize([(bg[k], i + 1) for i, k in enumerate(ks)], out_shape=(520, 520), transform=T2, dtype='i4')
+        tot = np.bincount(lab.ravel(), minlength=len(ks) + 1); hit = np.bincount(lab[mask], minlength=len(ks) + 1)
+        for i, k in enumerate(ks): COV[k] = (hit[i + 1] / tot[i + 1] > 0.22) if tot[i + 1] else covered_pt(bg[k])
     for k in ks:
-        hgt, fl, minh, rs, sub, cls, parts, name, _ = rows[k]; g = bg[k]; x, n = cent[k]
+        hgt, fl, minh, rs, rh_, sub, cls, parts, name = rows[k]; g = bg[k]; x, n = cent[k]
         if BAREA[k] < 12: continue
+        if COV.get(k): continue
         bld_geoms.append(g)
-        osm_h, osm_fl, osm_nm, osm_ty = None, None, '', ''
-        if OTREE is not None:
-            hits = OTREE.query(g, predicate='intersects')
-            for j in hits:
-                _, _, bt_, nm_, h_, fl_, _ = OB[j]
-                if nm_ and not osm_nm: osm_nm = nm_
-                if bt_ and bt_ != 'yes' and not osm_ty: osm_ty = bt_
-                if h_ and (osm_h is None or h_ > osm_h): osm_h = h_
-                if fl_ and (osm_fl is None or fl_ > osm_fl): osm_fl = fl_
+        osm_nm, osm_ty, osm_h, osm_fl, td = osm_at(g)
         nm = name or osm_nm or ''
         bcls = cls or osm_ty or ''
         h = float(hgt) if (hgt and hgt > 2) else osm_h
@@ -538,15 +693,48 @@ def building_tile(tx, ty):
             elif BAREA[k] < 45: h = 3.4
             elif BAREA[k] < 240: h = 6.8 + rnd01(x, n) * 2.2
             else: h = 8.0
-        h = float(np.clip(h, 2.6, 120)); r = rnd01(x, n)
+        h = float(np.clip(h, 2.6, 400)); r = rnd01(x, n)
         lm = landmark(nm)
+        sty_name, tint = lm if lm else (style(hood, h, BAREA[k], bcls, sub or '', r), 0)
+        sty = STY[sty_name]
+        # Simple 3D Buildings: the footprint's parts, or its own roof shape and min_height
+        prt = [PARTS[i] for i in BPARTS.get(k, [])]
+        fb = {kk: vv for kk, vv in (td or {}).items() if kk.startswith(('building:colour', 'building:material', 'roof:colour', 'roof:material'))}
+        items = []
+        if prt:
+            pu = shapely.union_all([p for p, _ in prt]); rest = g.difference(pu.buffer(0.3)) if pu.area < g.area * 0.92 else None
+            items = list(prt)
+            if rest is not None and not rest.is_empty and rest.area > max(25, 0.15 * g.area):
+                tops = sorted((roofs.dims(t, h) or (0, h))[1] for _, t in prt)
+                hr = min(h, tops[len(tops) // 2] * 1.15)
+                items += [(q, {'height': hr}) for q in polys(rest) if q.area > 4]
+        else:
+            own = dict(td or {})
+            sh = own.get('roof:shape') or (rs or '')
+            if sh and roofs.shape_of(sh) != 'flat' or minh:
+                own.setdefault('roof:shape', sh or 'flat'); own['height'] = h
+                if rh_ and 'roof:height' not in own: own['roof:height'] = rh_
+                if minh and 'min_height' not in own: own['min_height'] = minh
+                items = [(p, own) for p in polys(g)]
+        if items:
+            zz = [float(height(*shapely.get_coordinates(p).T).min()) for p in polys(g)]
+            z0 = min(zz) if zz else float(height(x, n))
+            res = emit_parts(items, z0, sty, r, tint, fb, h)
+            if res is not None:
+                V, I, A, top = res
+                rec(*g.bounds, z0, top, nm)
+                if top - z0 > 26 or BAREA[k] > 2200 or len(prt) > 1: emit_form(V, I, z0, top, sty, r, tint, A, BAREA[k])
+                else: emit_mid(g if g.geom_type == 'Polygon' else max(polys(g), key=lambda q: q.area), z0, top, sty, r, tint)
+                continue
         for p in polys(g):
             c = shapely.get_coordinates(p); z0 = float(height(c[:, 0], c[:, 1]).min()); area = p.area
             sty_name, tint = lm if lm else (style(hood, h, area, bcls, sub or '', r), 0)
             sty = STY[sty_name]; o = obb(p)
             if o is None: continue
+            wc = roofs.wall_colour(td or {})
+            if wc and tint == 0: tint = roofs.cube(wc)
             rec(*p.bounds, z0, z0 + h, nm)
-            pitched = (sty in (0, 1, 3) and area < 500 and o[3] and area / o[3] > 0.58 and 4.0 < h < 14.5 and o[2] > 3.8 and tint == 0)
+            pitched = (sty in (0, 1, 3) and area < 500 and o[3] and area / o[3] > 0.58 and 4.0 < h < 14.5 and o[2] > 3.8 and (tint == 0 or tint >= 32))
             if pitched:
                 rise = min(o[2] * .38, h * .38, 3.6) * (0.65 + r * .35); rise = min(rise, max(1.0, h - 2.6)); hip = 0.0 if r < .65 else min(.28, o[2] / o[1] * .38)
                 ps = p.simplify(0.6)
@@ -559,6 +747,18 @@ def building_tile(tx, ty):
                 if ps.geom_type != 'Polygon' or not ps.is_valid: ps = p
                 v, t = extrude(ps, z0, z0 + h); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
             emit_mid(p, z0, z0 + (h if sty else h * .9), sty, r, tint)
+    # parts that no footprint holds stand on their own
+    for i in ORPH.get((tx, ty), []):
+        p, tg = PARTS[i]
+        if covered(p): continue
+        d = roofs.dims(tg, None)
+        if d is None: continue
+        c = shapely.get_coordinates(p); z0 = float(height(c[:, 0], c[:, 1]).min()); q = p.representative_point(); r = rnd01(q.x, q.y)
+        sty = STY[style(hood_at(q.x, q.y), d[1], p.area, (tg.get('building:part') or ''), '', r)]
+        res = emit_parts([(p, tg)], z0, sty, r, 0, {}, None)
+        if res is None: continue
+        V, I, A, top = res; rec(*p.bounds, z0, top, tg.get('name', '')); bld_geoms.append(p)
+        if top - z0 > 10 or p.area > 320: emit_form(V, I, z0, top, sty, r, 0, A, p.area)
 
     out = None
     if B.n:
@@ -570,8 +770,16 @@ def building_tile(tx, ty):
 
     # ---- trees: OSM tree nodes + organic woodland/park canopy scatter
     pts_list = []
+    # a tree register where there is one (height and crown measured), OSM tree nodes elsewhere
+    reg = TREG.get((tx, ty))
+    if reg is not None and len(reg):
+        for px, py, ph, pc in reg:
+            if ph <= 0: ph = 3.0 + pc * 1.1 if pc > 0 else 7.5 + rnd01(px, py) * 5
+            pts_list.append((px - x0, py - n0, float(np.clip(ph, 2.5, 51)), float(pc)))
     for px, py, ph in OSM_TREES.get((tx, ty), []):
-        pts_list.append((px - x0, py - n0, ph))
+        if TCOV and in_treg(px, py): continue
+        pts_list.append((px - x0, py - n0, ph, 0.0))
+    n_reg = len(pts_list)
     canopy_hits = [k for k in ar_tree.query(bx, predicate='intersects') if AREAS[k][1] in CANOPY_DENSITY]
     if canopy_hits:
         kill = list(bld_geoms)
@@ -583,6 +791,10 @@ def building_tile(tx, ty):
         kill += [AREAS[k][0] for k in ar_tree.query(bx, predicate='intersects') if AREAS[k][1] in ('aerodrome', 'pitch', 'apron', 'beach', 'parking')]
         T4 = Affine(4, 0, x0, 0, -4, n0 + TILE)
         bm = rasterize([(g, 1) for g in kill if not g.is_empty], out_shape=(250, 250), transform=T4, dtype='u1').astype(bool) if kill else np.zeros((250, 250), bool)
+        if n_reg:   # no invented trees where the register has real ones
+            pr = np.array([q[:2] for q in pts_list[:n_reg]]); tm = np.zeros((250, 250), bool)
+            tm[np.clip(((TILE - pr[:, 1]) / 4).astype(int), 0, 249), np.clip((pr[:, 0] / 4).astype(int), 0, 249)] = True
+            bm |= ndimage.binary_dilation(tm, iterations=3)
         rng = np.random.default_rng((tx + 500) * 1009 + ty + 500)
         for k in canopy_hits:
             poly, cls = AREAS[k]; step = CANOPY_DENSITY[cls]
@@ -604,18 +816,19 @@ def building_tile(tx, ty):
             gx_, gy_ = gx_[ok], gy_[ok]
             for px, py in zip(gx_, gy_):
                 th = (8.5 if cls == 'wood' else 6.5 if cls != 'scrub' else 4.2) + rng.uniform(0, 6.5 if cls == 'wood' else 4.0)
-                pts_list.append((float(px - x0), float(py - n0), float(th)))
-                if len(pts_list) >= 3200: break
-            if len(pts_list) >= 3200: break
+                pts_list.append((float(px - x0), float(py - n0), float(th), 0.0))
+                if len(pts_list) - n_reg >= 3200: break
+            if len(pts_list) - n_reg >= 3200: break
 
-    pts = np.array(pts_list, 'f4') if pts_list else np.zeros((0, 3), 'f4')
+    pts = np.array(pts_list, 'f4') if pts_list else np.zeros((0, 4), 'f4')
     tr = np.zeros((len(pts), 4), 'i2')
     if len(pts):
         z = height(pts[:, 0] + x0, pts[:, 1] + n0)
         tr[:, 0] = np.clip(np.round((pts[:, 0] - 500) * Q), -32767, 32767)
         tr[:, 1] = np.clip(np.round(z * Q), -32767, 32767)
         tr[:, 2] = np.clip(np.round(-(pts[:, 1] - 500) * Q), -32767, 32767)
-        tr[:, 3] = np.clip(np.round(pts[:, 2] * 10), 20, 350)
+        # height in decimetres (9 bits), crown diameter in metres above them (6 bits, 0 = from the height)
+        tr[:, 3] = np.clip(np.round(pts[:, 2] * 10), 20, 511) + (np.clip(np.round(pts[:, 3]), 0, 63).astype('i4') << 9)
         tr = tr[np.random.default_rng((tx + 100) * 1000 + ty + 100).permutation(len(tr))]
     li = LIGHTS.get((tx, ty)); la = np.zeros((0, 4), 'i2')
     if li is not None and len(li):
@@ -636,11 +849,15 @@ if __name__ == '__main__':
     jobs = []
     rng = [(tx, ty) for tx in range(TX0, TX1 + 1) for ty in range(TY0, TY1 + 1)]
     if ONLY == 'core': rng = [(x, y) for x, y in rng if -14 <= x <= 14 and -12 <= y <= 12]
+    elif ONLY.count(',') == 3:   # a window of tiles, tx0,ty0,tx1,ty1 (for trying a change; meta.json then lists only these)
+        a0, b0, a1, b1 = (int(v) for v in ONLY.split(',')); rng = [(x, y) for x, y in rng if a0 <= x <= a1 and b0 <= y <= b1]
     jobs += [('b', *t) for t in rng] + [('g', *t) for t in rng]
     fr = sorted({(math.floor(x / 4), math.floor(y / 4)) for x, y in rng}); jobs += [('f', *t) for t in fr]
     jobs.sort(key=lambda j: (abs(j[1]) + abs(j[2])) * (4 if j[0] == 'f' else 1))
     man = {'g': [], 'f': [], 'b': [], 'm': [], 'l': [], 't': []}; far = collections.defaultdict(list); tot = collections.Counter()
-    ncpu = min(16, max(4, (os.cpu_count() or 8) - 1))
+    ncpu = int(os.environ.get('BAKE_PROCS') or min(16, max(4, (os.cpu_count() or 8) - 1)))   # BAKE_PROCS: fewer workers on a small machine
+    # objects made before the fork are frozen out of the collector, so workers do not copy the parent's heap page by page
+    import gc; gc.collect(); gc.freeze()
     with Pool(ncpu) as p:
         for c, (k, r) in enumerate(p.imap_unordered(run, jobs, chunksize=2)):
             if c % 500 == 0: log(c, '/', len(jobs), dict(tot))
@@ -655,7 +872,7 @@ if __name__ == '__main__':
                 far[(math.floor(tx / 4), math.floor(ty / 4))] += keep
     for (tx, ty), items in far.items():
         B = BMesh(); ox, on = tx * 4000 + 2000, ty * 4000 + 2000
-        for v, z0, sty, r, i, top, a, tint in items: B.add(v, z0, sty, r, i, top, ox, on, tint)
+        for v, z0, sty, r, i, top, a, tint, at in items: B.add(v, z0, sty, r, i, top, ox, on, tint, attr=at)
         if B.n: write(f'{OUT}/l/{tx}_{ty}.bin', {}, B.secs()); man['l'].append((tx, ty)); tot['lv'] += B.n
     # A place always has buildings. Zero vertices means the Overture clip or the frame transform is
     # wrong, and an empty city ships silently otherwise.
@@ -665,12 +882,24 @@ if __name__ == '__main__':
     open(f'{OUT}/height.bin.gz', 'wb').write(gzip.compress(HG16.tobytes(), 6))
     places = [dict(n=n, k=k, x=round(x), y=round(y)) for x, y, k, n, pop in L['place'] if k in ('city', 'town', 'suburb', 'neighbourhood', 'village', 'hamlet', 'quarter', 'island', 'islet', 'locality', 'square')]
     poi = [dict(n=n, k=f'{k}={v}', x=round(x), y=round(y), a=round(a), w=1 if wd else 0) for x, y, k, v, n, wd, a, oid in L['poi'] if X0 < x < X1 and N0 < y < N1]
+    # names a city's recipe puts on its buildings (labels.json): each sits at the centre of its building and at its
+    # top, and a point label of another name inside that building, or the same name nearby, gives way to it
+    if os.path.exists(GEO + '/labels.json'):
+        LB = json.load(open(GEO + '/labels.json', encoding='utf8'))
+        for lb in LB:
+            ring = Polygon(lb['r']).buffer(3) if len(lb.get('r') or []) >= 3 else shapely.Point(lb['x'], lb['y']).buffer(30)
+            low = lb['n'].lower()
+            def same(q): a, b = q['n'].lower(), low; return a in b or b in a
+            poi = [q for q in poi if not ((not same(q) and ring.contains(shapely.Point(q['x'], q['y'])) and q['a'] < 0.5 * lb['a'])
+                                          or (same(q) and math.hypot(q['x'] - lb['x'], q['y'] - lb['y']) < 400))]
+            poi.append(dict(n=lb['n'], k='tourism=attraction', x=lb['x'], y=lb['y'], a=max(int(lb['a']), 6001), w=1, h=lb.get('top', 0)))
+        log('labels', len(LB))
     hd = [dict(n=n, x=round(g.representative_point().x), y=round(g.representative_point().y), a=round(g.area), r=[[round(a), round(b)] for a, b in max(polys(g), key=lambda p: p.area).simplify(12).exterior.coords]) for n, g in HOODS]
     st = {}
     for g, c, m, w, br, ly, one, nl, name, link, _lit in ROADS:
         if name and c <= 5:
             p = g.interpolate(.5, normalized=True); k = (name, round(p.x / 2500), round(p.y / 2500))
             if k not in st or g.length > st[k][2]: st[k] = (round(p.x), round(p.y), g.length)
-    json.dump(dict(lat0=LAT0, lon0=LON0, mLat=M_LAT, mLon=M_LON, tile=TILE, cell=CELL, gx0=GX0, gn0=GN0, gw=GW, gh=GH, mats=list(MAT), styles=list(STY), tiles=man, hoods=hd, built=time.strftime('%Y-%m-%d'), city=CITY_ID), open(f'{OUT}/meta.json', 'w'), separators=(',', ':'))
+    json.dump(dict(lat0=LAT0, lon0=LON0, mLat=M_LAT, mLon=M_LON, tile=TILE, cell=CELL, gx0=GX0, gn0=GN0, gw=GW, gh=GH, mats=list(MAT), styles=list(STY), tiles=man, hoods=hd, built=time.strftime('%Y-%m-%d'), city=CITY_ID, **({'waterLevel': float(BAKE['water_level'])} if 'water_level' in BAKE else {})), open(f'{OUT}/meta.json', 'w'), separators=(',', ':'))
     json.dump(dict(places=places, poi=poi, streets=[[k[0], v[0], v[1]] for k, v in st.items()]), open(f'{OUT}/places.json', 'w'), separators=(',', ':'))
     log('done', dict(tot), {k: len(v) for k, v in man.items()})

@@ -1,4 +1,7 @@
 {
-  "osm": "https://download.bbbike.org/osm/bbbike/Berlin/Berlin.osm.pbf",
-  "gtfs": []
+ "osm": "https://download.bbbike.org/osm/bbbike/Berlin/Berlin.osm.pbf",
+ "gtfs": [
+  "https://unternehmen.vbb.de/fileadmin/user_upload/VBB/Dokumente/API-Datensaetze/gtfs-mastscharf/GTFS.zip"
+ ],
+ "water_level": 30
 }
