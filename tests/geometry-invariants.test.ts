@@ -154,10 +154,10 @@ describe('classic trees layer: every crown stands on a trunk', () => {
   }
 
   it('trunks appear exactly where the crowns would float by a pixel or more', async () => {
-    // below the trunk zoom the tallest crown base (estimated trees up to 26 m: base 7.8 m) must be sub-pixel
-    const layers = await layersAt({ lon: 13.405, lat: 52.52, zoom: 14.15 });
+    // below the trunk zoom (13.8) the tallest crown base (estimated trees up to 26 m: base 7.8 m) must be sub-pixel
+    const layers = await layersAt({ lon: 13.405, lat: 52.52, zoom: 13.75 });
     expect(layers.some((l) => /^trees-trunk-/.test(l.id))).toBe(false);
-    const layers2 = await layersAt({ lon: 13.405, lat: 52.52, zoom: 14.25 });
+    const layers2 = await layersAt({ lon: 13.405, lat: 52.52, zoom: 13.85 });
     expect(layers2.some((l) => /^trees-trunk-/.test(l.id))).toBe(true);
   });
 });

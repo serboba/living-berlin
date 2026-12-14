@@ -16,7 +16,7 @@ import { TREE_GRID, TreeGroup, decodeTile, tileKey, treeAt, type TreeIndex, type
 const ID = 'trees';
 const BASE = '/data/trees';
 const MIN_Z = 13.8; // trees appear (fade in to 14.2)
-const TRUNK_Z = 14.2; // trunks are sub-pixel below this
+const TRUNK_Z = 13.8; // trunks are sub-pixel below this
 const MAX_CACHED = 64;
 const MAX_PARALLEL = 4;
 const GREEN = '#5fae6b';
@@ -146,7 +146,8 @@ function buildTile(key: string, t: TreeTile, species: TreeIndex['species']): Til
     for (let k = 0; k < p.n; k++) {
       const i = p.idx[k], g = groupOf(i);
       const [h, d] = dims(t, i, g);
-      const base = conical ? h * 0.1 : Math.max(1.8, h * 0.3);
+      // the 1.8 m clear trunk never takes more than 40 % of a young tree (a 1.5 m sapling got a negative crown)
+      const base = conical ? h * 0.1 : Math.min(h * 0.4, Math.max(1.8, h * 0.3));
       const ch = h - base;
       trunkTop[i] = base + ch * (conical ? 0.25 : 0.3);
       p.pos[k * 3] = lonOf(i); p.pos[k * 3 + 1] = latOf(i); p.pos[k * 3 + 2] = base;

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,6 +46,8 @@ jobs:
         run: npm run test:e2e
         env:
           E2E_SHOTS: ${{ github.workspace }}/tests/e2e/test-results/shots
+          # software GL on a 4-core runner: a camera step is ~10-30 s, so the whole 8-step sequence needs more than 5 min
+          E2E_TIMEOUT: "900000"
       - name: Upload screenshots, diffs and traces
         if: failure()
         uses: actions/upload-artifact@v4
