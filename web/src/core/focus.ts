@@ -18,10 +18,10 @@ export interface FocusView {
 
 export const FOCUS_VIEWS: FocusView[] = [
   { id: 'all', label: 'All', layers: [], color: '#ffffff' },
-  { id: 'bus', label: 'Bus', modes: ['bus'], layers: ['transit'], color: '#A5027D' },
-  { id: 'tram', label: 'Tram', modes: ['tram'], layers: ['transit'], color: '#D82020' },
-  { id: 'ubahn', label: 'U-Bahn', modes: ['ubahn'], layers: ['transit'], color: '#115D91' },
-  { id: 'sbahn', label: 'S-Bahn & trains', modes: ['sbahn', 'rail'], layers: ['transit'], color: '#008D4F' },
+  { id: 'bus', label: 'Bus', modes: ['bus'], layers: ['transit', 'stations'], color: '#A5027D' },
+  { id: 'tram', label: 'Tram', modes: ['tram'], layers: ['transit', 'stations'], color: '#D82020' },
+  { id: 'ubahn', label: 'U-Bahn', modes: ['ubahn'], layers: ['transit', 'stations'], color: '#115D91' },
+  { id: 'sbahn', label: 'S-Bahn & trains', modes: ['sbahn', 'rail'], layers: ['transit', 'stations'], color: '#008D4F' },
   { id: 'bikes', label: 'Bikes', layers: ['bikes'], color: '#40D678' },
 ];
 

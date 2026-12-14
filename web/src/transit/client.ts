@@ -1,5 +1,6 @@
 // Promise API over the transit Web Worker. Answers have the same shapes the old /api/transit/* endpoints had.
 import type { LinesResponse, Mode, RoutesResponse, TripDetail } from '../../../shared/transit.ts';
+import type { DeparturesResult, LineResult, SearchResults, StationsResult } from '../../../shared/transit-search.ts';
 import type { TransitCall, TransitReply } from './protocol.ts';
 
 let worker: Worker | null = null;
@@ -28,4 +29,12 @@ export const transitApi = {
   routes: () => call<RoutesResponse>({ op: 'routes' }),
   lines: (modes: Mode[] = ['ubahn', 'sbahn', 'tram', 'rail', 'ferry']) => call<LinesResponse>({ op: 'lines', modes }),
   trip: (key: string) => call<TripDetail | null>({ op: 'trip', key }),
+  /** Stations and lines matching q (empty q + near: stations around that point). null while the timetable loads. */
+  search: (q: string, near?: [number, number]) => call<SearchResults | null>({ op: 'search', q, near }),
+  /** Live departure board of a station (id from search). */
+  departures: (station: number, limit = 20, horizonSec = 3600) => call<DeparturesResult | null>({ op: 'departures', station, limit, horizonSec }),
+  /** A line (lineKey, e.g. "ubahn:U6"): stops per direction, vehicles on it now, route drawing. */
+  line: (key: string) => call<LineResult | null>({ op: 'line', key }),
+  /** Every station (grouped stop poles) with the modes serving it, for the stations layer. null while loading. */
+  stations: () => call<StationsResult | null>({ op: 'stations' }),
 };

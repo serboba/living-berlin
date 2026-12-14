@@ -152,7 +152,7 @@ focus.on(setFocus);
 function frame() {
   if (started) {
     const now = Date.now();
-    overlay.setProps({ layers: controllers.filter((c) => c.visible).flatMap((c) => c.deckLayers(now)) });
+    overlay.setProps({ layers: [...controllers.filter((c) => c.visible).flatMap((c) => c.deckLayers(now)), ...hud.deckLayers(now)] });
   }
   requestAnimationFrame(frame);
 }

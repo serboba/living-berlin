@@ -11,6 +11,7 @@ import { createCard } from './card.ts';
 import { createCredits, createShortcuts } from './overlays.ts';
 import { createRail, createFocusPill } from './focusbar.ts';
 import { createTutorial, tourDone } from './tutorial.ts';
+import { createSearch } from './search.ts';
 import { focus } from '../core/focus.ts';
 import type { Selection } from '../core/types.ts';
 import type { Hud, MountHudOptions } from './types.ts';
@@ -86,7 +87,15 @@ export function mountHud(opts: MountHudOptions): Hud {
     onOpenChange: () => rail?.update(),
   });
   const pill = createFocusPill(controllers);
+  const search = createSearch({
+    map, controllers,
+    showSelection: (sel) => hud.showSelection(sel), // late-bound: main.ts wraps hud.showSelection
+    onOpenChange: () => rail?.update(),
+    closeOthers: () => { rail?.closeMenu(); creditsPanel.hide(); shortcuts.hide(); if (!dock.scrim.hidden) dock.setOpen(false); },
+  });
   rail = createRail(camera, {
+    onSearch: () => search.toggle(),
+    searchOpen: () => search.isOpen(),
     onLayers: () => dock.toggle(),
     layersOpen: () => dock.isOpen(),
     onTutorial: () => tutorial.start(),
@@ -98,6 +107,7 @@ export function mountHud(opts: MountHudOptions): Hud {
   focus.on(() => { if (dock.scrim.hidden === false) dock.setOpen(false); });
 
   const closePanels = () => {
+    search.close();
     rail?.closeMenu();
     creditsPanel.hide();
     shortcuts.hide();
@@ -131,6 +141,7 @@ export function mountHud(opts: MountHudOptions): Hud {
     rail.menu,
     creditsPanel.el,
     shortcuts.el,
+    search.el,
   );
   document.body.append(root, tutorial.el);
   // Keep the loading screen on top until hideLoading().
@@ -175,7 +186,8 @@ export function mountHud(opts: MountHudOptions): Hud {
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const k = e.key;
     if (k === 'Escape') {
-      if (shortcuts.open) shortcuts.hide();
+      if (search.isOpen()) search.close();
+      else if (shortcuts.open) shortcuts.hide();
       else if (creditsPanel.open) creditsPanel.hide();
       else if (rail?.menuOpen()) rail.closeMenu(true);
       else if (!dock.scrim.hidden) dock.setOpen(false);
@@ -186,6 +198,7 @@ export function mountHud(opts: MountHudOptions): Hud {
       e.preventDefault();
       return;
     }
+    if (k === '/') { search.open(); e.preventDefault(); return; }
     if (/^[1-8]$/.test(k)) { camera.goKey(k); e.preventDefault(); return; }
     if (k === 't' || k === 'T') { camera.toggleFlythrough(); return; }
     if (k === 'l' || k === 'L') { dock.toggle(); return; }
@@ -201,6 +214,7 @@ export function mountHud(opts: MountHudOptions): Hud {
       const prev = card.selection;
       if (!sel || (prev && prev.key !== sel.key)) camera.stopFollow();
       card.show(sel);
+      if (!sel && prev) search.selectionCleared();
       // Keep the tapped thing in sight: if the card (phone bottom sheet / side panel) now covers it, glide the map so it
       // sits in the middle of the area that is still visible.
       if (sel && (!prev || prev.key !== sel.key)) requestAnimationFrame(() => {
@@ -217,6 +231,7 @@ export function mountHud(opts: MountHudOptions): Hud {
       });
     },
     onFollowChange(cb) { followCbs.push(cb); },
+    deckLayers: (nowMs) => search.deckLayers(nowMs),
     setLoading(progress, label) { loader.set(progress, label); },
     hideLoading() {
       const wasShown = loader.el.isConnected && !loader.el.classList.contains('is-leaving');

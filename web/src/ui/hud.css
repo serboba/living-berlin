@@ -645,7 +645,7 @@ kbd, .lb-hud kbd {
   .lb-zone--rail { top: 156px; right: var(--sr); transform: none; }
   .lb-rail { padding: 4px; border-radius: 18px; gap: 1px; }
   .lb-rail-group { gap: 1px; }
-  .lb-rail-btn { min-height: max(44px, min(48px, calc((100dvh - 200px) / 8.3))); border-radius: 13px; font-size: 9.5px; gap: 2px; }
+  .lb-rail-btn { min-height: max(44px, min(48px, calc((100dvh - 200px) / 9.4))); border-radius: 13px; font-size: 9.5px; gap: 2px; }
   .lb-rail-ic { width: 22px; height: 22px; }
   .lb-rail-sep { margin: 3px 8px; }
 

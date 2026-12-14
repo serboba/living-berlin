@@ -264,3 +264,19 @@ CelesTrak reset connections from this sandbox at times; the space layer falls ba
 - Brighter transit colours (HSL remap in `vivid()`), new window textures, contact-shadow layer, plaster day palette.
 - Follow camera fixed (eased in lon/lat; screen-space steering ran away near the horizon). Phone card is a 38% sheet.
 - Bike share starts off. Stat strip removed. Tutorial has a "Planes overhead" step.
+
+## Transit search and stations (Dec 2026)
+- Search (rail button at the top, or "/"): stations and lines as you type, a live departures board per station (next
+  ~60 min, 24 rows, live delay where the GTFS-RT window covers the trip, else "timetable"; mode filter chips; refresh
+  every 15 s; tap a running departure to open its vehicle card) and a line view (stops of the main pattern per direction,
+  flip button, vehicles at/approaching each stop with delays, the line highlighted on the map and the others dimmed).
+  Phone: bottom sheet (56 % height, tap the handle for 86 %); desktop: panel on the left.
+- Computed in the transit worker (`shared/transit-search.ts`, ops `search`, `departures`, `line`, `stations`). Lookup
+  tables are built on first use (~120–140 ms on the real index): stop poles grouped into ~4,900 stations by cleaned
+  name within 650 m, "X/Y" stops merged into station X when within 450 m (bus stops around Alexanderplatz, Hermannplatz).
+  Per call on the real index (Node): search 2–14 ms, departures ~5 ms (13 ms first call), line 1–6 ms.
+- Normalisation folds case, umlauts (ä/ae → a), ß/ss → s and "straße" → "str", so "Straußberger" finds Strausberger Platz.
+- Rail replacement buses (bus routes named U6, S41, …) show as "SEV U6" / "Replacement bus (SEV)", after the real line.
+- Stations layer (`layers/feeds/stations.ts`): BVG U/S markers from zoom 12, names from 14 (CPU declutter), tram/bus
+  stops as dots from 15.5 (earlier in Tram/Bus focus views), names on hover; a tap opens the departures board.
+- `TransitEngine.times()` is public now (used by the search).

@@ -59,6 +59,7 @@ const KEYS: [string[], string][] = [
   [['T'], 'Start or stop the fly-through'],
   [['Space'], 'Play or pause the rain radar'],
   [['L'], 'Show or hide the layer panel'],
+  [['/'], 'Search stations and lines'],
   [['Esc'], 'Close details, stop following, show everything'],
   [['?'], 'Show this list'],
 ];

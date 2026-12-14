@@ -42,6 +42,10 @@ const P: Record<string, string> = {
   'more': '<circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
   'help': '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 16.8v.01" stroke-width="1.8"/>',
   'north': '<path d="M12 3.5l5 15-5-3.4-5 3.4z"/>',
+  'search': '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',
+  'back': '<path d="M14.5 6l-6 6 6 6"/>',
+  'swap': '<path d="M8 4v15M4.5 7.5L8 4l3.5 3.5M16 20V5M12.5 16.5L16 20l3.5-3.5"/>',
+  'locate': '<circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/>',
   'keyboard': '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M6.5 10h.01M9.5 10h.01M12.5 10h.01M15.5 10h.01M17.5 10h.01M8 14h8" stroke-width="1.8"/>',
 };
 

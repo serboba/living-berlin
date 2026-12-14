@@ -176,7 +176,7 @@ export class TransitEngine {
    * Adjusted absolute arrival/departure times for one trip instance, with GTFS-RT applied.
    * The latest known delay is propagated forward to stops without a prediction; times are kept monotonic.
    */
-  private times(i: number, base: number, rt: RTData['trips'] extends Map<string, infer V> ? V | undefined : never) {
+  times(i: number, base: number, rt: RTData['trips'] extends Map<string, infer V> ? V | undefined : never) {
     const prof = this.index.profiles[this.index.trips.f[i]];
     const t0 = base + this.index.trips.t0[i];
     const n = prof.length / 2;

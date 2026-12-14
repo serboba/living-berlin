@@ -51,6 +51,10 @@ export interface LayerController {
   select?(info: PickingInfo): Selection | null;
   /** Highlight the selected object (or clear with null). */
   setSelected?(key: string | null): void;
+  /** Transit search: highlight one line (lineKey, e.g. "ubahn:U6") and dim the others; null clears. */
+  highlightLine?(line: string | null): void;
+  /** Transit search: the info-card selection for an object by key (a trip key), or null if it isn't on the map. */
+  selectionFor?(key: string): Selection | null;
   /** Re-add MapLibre-native sources/layers after a style change (e.g. day/night switch). */
   onStyleLoad?(map: maplibregl.Map): void;
 }

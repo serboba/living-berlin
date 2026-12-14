@@ -1102,6 +1102,23 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
     stats: () => stats,
   };
+
+  // ---------- search hooks (ui/search.ts) ----------
+  // A line picked in the search panel is highlighted like a selected vehicle's line (the others dim); a vehicle
+  // selection takes precedence while it lasts. selectionFor opens the normal vehicle card for a trip key.
+  let searchLine: string | null = null;
+  const setSelectedBase = controller.setSelected!;
+  controller.setSelected = (key) => { setSelectedBase(key); selectedLine ??= searchLine; };
+  controller.highlightLine = (line) => {
+    searchLine = line;
+    const v = selectedKey ? vehicles.get(selectedKey) : undefined;
+    selectedLine = (v ? routes[v.r]?.line : null) ?? line;
+  };
+  controller.selectionFor = (key) => {
+    const v = vehicles.get(key);
+    return v && !v.died ? makeSelection(key) : null;
+  };
+
   return controller;
 }
 

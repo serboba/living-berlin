@@ -1,4 +1,5 @@
 import type maplibregl from 'maplibre-gl';
+import type { Layer } from '@deck.gl/core';
 import type { LayerController, RadarTimeline, Selection, WeatherNow } from '../core/types.ts';
 
 export type ThemeMode = 'day' | 'golden' | 'dusk' | 'night';
@@ -25,6 +26,8 @@ export interface Hud {
   /** 0..1; label is a short phrase like "Loading timetable". Monotonic. */
   setLoading(progress: number, label?: string): void;
   hideLoading(): void;
+  /** deck.gl layers drawn by the HUD itself (search: highlighted line, picked station). */
+  deckLayers(nowMs: number): Layer[];
 }
 
 export interface CameraPreset {

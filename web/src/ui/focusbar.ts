@@ -15,6 +15,8 @@ const NOUN: Record<FocusId, string> = { all: 'everything', bus: 'buses', tram: '
 type Camera = ReturnType<typeof createCamera>;
 
 export interface RailOptions {
+  onSearch: () => void;
+  searchOpen: () => boolean;
   onLayers: () => void;
   layersOpen: () => boolean;
   onTutorial: () => void;
@@ -40,7 +42,12 @@ export function createRail(camera: Camera, opts: RailOptions) {
   layersBtn.addEventListener('click', () => { closeMenu(); opts.onLayers(); });
   const moreBtn = btn('lb-rail-more', 'more', 'More', { 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'lb-menu', title: 'Views, fly-through, help' });
 
+  const searchBtn = btn('lb-rail-search', 'search', 'Search', { 'aria-expanded': 'false', title: 'Search stations and lines (/)' });
+  searchBtn.addEventListener('click', () => { closeMenu(); opts.onSearch(); });
+
   const el = h('nav', { class: 'lb-rail lb-glass', 'aria-label': 'Map views' },
+    searchBtn,
+    h('span', { class: 'lb-rail-sep', 'aria-hidden': 'true' }),
     h('div', { class: 'lb-rail-group', role: 'group', 'aria-label': 'Show only' }, ...views),
     h('span', { class: 'lb-rail-sep', 'aria-hidden': 'true' }),
     layersBtn, moreBtn);
@@ -118,13 +125,15 @@ export function createRail(camera: Camera, opts: RailOptions) {
       b.classList.toggle('is-on', on);
     });
     el.classList.toggle('is-focused', f !== 'all');
+    searchBtn.setAttribute('aria-expanded', String(opts.searchOpen()));
+    searchBtn.classList.toggle('is-on', opts.searchOpen());
     layersBtn.setAttribute('aria-expanded', String(opts.layersOpen()));
     layersBtn.classList.toggle('is-on', opts.layersOpen());
   };
   focus.on(update);
   update();
 
-  return { el, menu, update, closeMenu, menuOpen: () => !menu.hidden, views, layersBtn, moreBtn };
+  return { el, menu, update, closeMenu, menuOpen: () => !menu.hidden, views, layersBtn, moreBtn, searchBtn };
 }
 
 /** "Showing buses · 312 live · ✕": the way back out of a focus view. */

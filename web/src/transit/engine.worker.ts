@@ -4,6 +4,7 @@
 // Runs in a Web Worker so parsing the ~34 MB index and computing snapshots never blocks rendering.
 import { TransitEngine, berlinYmd } from '../../../shared/transit-engine.ts';
 import { buildLines } from '../../../shared/transit-lines.ts';
+import { TransitSearch } from '../../../shared/transit-search.ts';
 import { decodeRt, decodeTrip, RT_AHEAD_S, type RTData, type RTWire } from '../../../shared/rt.ts';
 import { lineColor, lineKey, type Mode, type TransitIndex, type TransitLine } from '../../../shared/transit.ts';
 import type { TransitRequest, TransitReply, RealtimeMeta, TransitStatus } from './protocol.ts';
@@ -37,6 +38,7 @@ async function loadIndex(url: string, built: number | null) {
   }
   const index = JSON.parse(new TextDecoder().decode(bytes)) as TransitIndex;
   engine = new TransitEngine(index);
+  search = null;
   version = index.generated;
   linesCache.clear();
   indexState = 'ready';
@@ -104,6 +106,12 @@ async function tripDetail(key: string) {
   return engine.tripDetail(full, data, now());
 }
 
+// ---------- search (lookup tables built on first use, ~120 ms) ----------
+let search: TransitSearch | null = null;
+const searcher = () => (engine ? (search ??= new TransitSearch(engine)) : null);
+/** The realtime window, if it still covers now (see 'vehicles'). */
+const freshRt = () => (rt && now() / 1000 - rt.feedTime < RT_AHEAD_S ? rt : null);
+
 async function handle(req: TransitRequest): Promise<unknown> {
   if (indexLoading && req.op !== 'vehicles') await indexLoading;
   switch (req.op) {
@@ -119,6 +127,14 @@ async function handle(req: TransitRequest): Promise<unknown> {
       return { version, lines: lines(req.modes) };
     case 'trip':
       return tripDetail(req.key);
+    case 'search':
+      return searcher()?.search(req.q, { near: req.near }) ?? null;
+    case 'departures':
+      return searcher()?.departures(req.station, now(), freshRt(), { limit: req.limit, horizonSec: req.horizonSec }) ?? null;
+    case 'line':
+      return searcher()?.line(req.key, now(), freshRt()) ?? null;
+    case 'stations':
+      return searcher()?.stations() ?? null;
   }
 }
 
