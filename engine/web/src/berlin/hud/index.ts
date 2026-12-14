@@ -132,6 +132,17 @@ export function mountHud(c: HudContext) {
   };
   app.hud.entity = (e, under) => vehicleCard(e, under) ?? stationCard(e, boardFor);
   app.hud.ownsStations = true;
+  // phone: a selected vehicle, station or place opens as a small peek at the bottom; tap it to open the full card
+  {
+    const panelEl = () => document.querySelector<HTMLElement>('aside.panel');
+    const sel0 = app.select.bind(app);
+    (app as any).select = (s: any, fly?: boolean) => { sel0(s, fly); const p = panelEl(); if (p) p.classList.toggle('peek', !!s && isPhone()); };
+    document.addEventListener('click', (e) => {
+      const p = panelEl(), t = e.target as HTMLElement;
+      if (!p || !p.classList.contains('peek') || !p.contains(t) || t.closest('button,a,input,select,label')) return;
+      p.classList.remove('peek'); p.scrollTop = 0;
+    });
+  }
   app.hud.feed = tidyFeed;
   app.renderFeed();
 
