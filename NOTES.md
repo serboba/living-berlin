@@ -1030,4 +1030,10 @@ Still to do, in order:
    - the city, the map and street names greyed or desaturated and dimmed
    - only that mode's network in colour: its lines, stations and the vehicles running now, with delays visible
    Keep the current (lighter) focus view as an option, with a toggle such as "Network view" or a second tap on the button. Build on the full-screen veil and `setFocus` in `transit/focus.ts` and `transit/map.ts`, making the veil stronger and fully desaturated, and hide the other markers in this mode.
-6. Commit visual baselines (`npm run test:visual:update`) once the look is settled.
+6. **Thinner transport bar.** Make the second bar (U-Bahn, S-Bahn … with search, `engine/web/src/berlin/hud/modes.ts` and its CSS) a little thinner: less padding and height, smaller icons and labels. Keep tap targets usable on phones.
+7. **EV charging (new layer, then gas stations).** There is no charging data in the app yet; the `ev` entry in `hud/stats.ts` is only a placeholder group. Candidates:
+   - Locations: OSM `amenity=charging_station` via Overpass (already used for food), or the Bundesnetzagentur Ladesäulenregister (official, static, CC BY 4.0), or Berlin's own charging-point data on gdi.berlin.de / daten.berlin.de.
+   - Live free/occupied status: not generally open data. Check the Berlin operators' data on daten.berlin.de and the national open data portal (MobiData BW also publishes OCPI-style charging data) before promising live status.
+   - Gas stations with live prices: Tankerkönig API (MTS-K data, free key; ask the human for the key and add `creativecommons.tankerkoenig.de` to the allowlist).
+   - Placement: a layer in the "Streets" group of the left panel (off by default). Optionally add an "EV" chip at the end of the second bar that opens a charging-focused view.
+8. Commit visual baselines (`npm run test:visual:update`) once the look is settled.
