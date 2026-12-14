@@ -11,7 +11,7 @@
 // only with a new snapshot; the per-frame head position comes from `currentTime` on the GPU.
 
 import type { Layer, PickingInfo } from '@deck.gl/core';
-import { PathLayer, ScatterplotLayer, type PathLayerProps } from '@deck.gl/layers';
+import { PathLayer, ScatterplotLayer, TextLayer, type PathLayerProps } from '@deck.gl/layers';
 import { SimpleMeshLayer } from '@deck.gl/mesh-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
 import { PathStyleExtension } from '@deck.gl/extensions';
@@ -262,7 +262,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   let lines: TransitLine[] = [];
   let busLines: TransitLine[] = [];
   let busLinesState: 'none' | 'loading' | 'done' = 'none';
-  let linePaths: { path: number[]; mode: Mode; line: string; rgb: RGB }[] = [];
+  let linePaths: { path: number[]; mode: Mode; line: string; rgb: RGB; name: string; base: RGB }[] = [];
   let busPaths: typeof linePaths = [];
   let railPaths: typeof linePaths = [];
   let surfacePaths: typeof linePaths = [];
@@ -327,7 +327,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     ]);
     routes = r.routes.map((x) => ({ ...x, rgb: vivid(hex(x.color)), body: vivid(hex(x.color), 0.1) }));
     lines = l.lines;
-    linePaths = lines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: vivid(hex(ln.color)) })));
+    linePaths = lines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: vivid(hex(ln.color)), name: ln.name, base: hex(ln.color) })));
     railPaths = linePaths.filter((d) => d.mode === 'sbahn' || d.mode === 'rail');
     surfacePaths = linePaths.filter((d) => d.mode !== 'ubahn');
     ubahnPaths = linePaths.filter((d) => d.mode === 'ubahn');
@@ -342,7 +342,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     try {
       const l = await transitApi.lines(['bus']);
       busLines = l.lines;
-      busPaths = busLines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: vivid(hex(ln.color)) })));
+      busPaths = busLines.flatMap((ln) => ln.paths.map((path) => ({ path, mode: ln.mode, line: ln.line, rgb: vivid(hex(ln.color)), name: ln.name, base: hex(ln.color) })));
       busLinesState = 'done';
     } catch {
       busLinesState = 'none';
@@ -672,6 +672,140 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     ].filter((l): l is PathLayer<LP> => !!l);
   }
 
+  // ---------- line badges: the line's name on a chip in its official colour, repeated along the line ----------
+
+  interface Badge { pos: [number, number]; text: string; bg: RGBA; fg: RGBA; line: string; mode: Mode; prio: number }
+  const BADGE_EVERY: Record<Mode, number> = { ubahn: 1600, sbahn: 2200, rail: 3500, tram: 1100, bus: 900, ferry: 1500 };
+  const BADGE_PRIO: Record<Mode, number> = { ubahn: 90, sbahn: 80, rail: 50, tram: 60, bus: 30, ferry: 40 };
+  function badgesFor(paths: LP[]): Badge[] {
+    const out: Badge[] = [];
+    for (const d of paths) {
+      const p = d.path, n = p.length / 2;
+      if (n < 2) continue;
+      let total = 0;
+      const seg: number[] = [0];
+      for (let k = 1; k < n; k++) {
+        const dx = (p[2 * k] - p[2 * k - 2]) * 67800, dy = (p[2 * k + 1] - p[2 * k - 1]) * 111320; // metres at Berlin's latitude
+        total += Math.hypot(dx, dy); seg.push(total);
+      }
+      if (total < 350) continue;
+      const every = BADGE_EVERY[d.mode];
+      const count = Math.max(1, Math.round(total / every));
+      const light = (0.2126 * d.base[0] + 0.7152 * d.base[1] + 0.0722 * d.base[2]) / 255 > 0.6;
+      let k = 0;
+      for (let i = 0; i < count; i++) {
+        const at = ((i + 0.5) * total) / count;
+        while (k < n - 2 && seg[k + 1] < at) k++;
+        const f = seg[k + 1] > seg[k] ? (at - seg[k]) / (seg[k + 1] - seg[k]) : 0;
+        out.push({
+          pos: [p[2 * k] + f * (p[2 * k + 2] - p[2 * k]), p[2 * k + 1] + f * (p[2 * k + 3] - p[2 * k + 1])],
+          text: d.name, bg: [...d.base, 245], fg: light ? [18, 20, 28, 255] : [255, 255, 255, 255],
+          line: d.line, mode: d.mode, prio: BADGE_PRIO[d.mode] + (i === 0 ? 5 : 0),
+        });
+      }
+    }
+    return out;
+  }
+  let badgeCache: { src: LP[]; bus: LP[]; rail: Badge[]; tram: Badge[]; bus2: Badge[] } | null = null;
+  function badges() {
+    if (!badgeCache || badgeCache.src !== linePaths || badgeCache.bus !== busPaths) {
+      const all = badgesFor(linePaths);
+      badgeCache = {
+        src: linePaths, bus: busPaths,
+        rail: all.filter((b) => b.mode === 'ubahn' || b.mode === 'sbahn' || b.mode === 'rail' || b.mode === 'ferry'),
+        tram: all.filter((b) => b.mode === 'tram' || b.mode === 'bus'),
+        bus2: badgesFor(busPaths),
+      };
+    }
+    return badgeCache;
+  }
+  /** Screen-space declutter (deck's CollisionFilterExtension draws nothing in interleaved MapLibre mode): badges are
+   *  placed greedily by priority, each one only if its chip doesn't overlap one already placed. Recomputed when the
+   *  camera or the data changes. */
+  let placed: { key: string; out: Map<string, Badge[]> } | null = null;
+  function declutter(groups: [string, Badge[]][]): Map<string, Badge[]> {
+    if (!map) return new Map(groups);
+    const c = map.getCenter();
+    const key = [c.lng.toFixed(5), c.lat.toFixed(5), map.getZoom().toFixed(3), map.getBearing().toFixed(1), map.getPitch().toFixed(1),
+      ...groups.map(([id, d]) => `${id}${d.length}`), selectedLine, focus].join('|');
+    if (placed && placed.key === key && groups.every(([id, d]) => placed!.out.get(`src:${id}`)?.[0] === d[0])) return placed.out;
+    const W = map.getCanvas().clientWidth, H = map.getCanvas().clientHeight;
+    const all: { b: Badge; g: string }[] = [];
+    for (const [g, d] of groups) for (const b of d) all.push({ b, g });
+    all.sort((x, y) => y.b.prio - x.b.prio);
+    const CELL = 48;
+    const grid = new Map<number, [number, number, number, number][]>();
+    const out = new Map<string, Badge[]>(groups.map(([id, d]) => [id, [] as Badge[]]));
+    groups.forEach(([id, d]) => out.set(`src:${id}`, d));
+    const seenLine = new Map<string, [number, number][]>();
+    for (const { b, g } of all) {
+      const q = map.project(b.pos);
+      if (q.x < -20 || q.y < -10 || q.x > W + 20 || q.y > H + 10) continue;
+      const hw = (b.text.length * 7.6 + 12) / 2 + 3, hh = 11 + 3;
+      // the same line no closer than ~140 px to itself
+      const same = seenLine.get(b.line);
+      if (same && same.some(([x, y]) => Math.abs(x - q.x) < 140 && Math.abs(y - q.y) < 140)) continue;
+      const x0 = Math.floor((q.x - hw) / CELL), x1 = Math.floor((q.x + hw) / CELL), y0 = Math.floor((q.y - hh) / CELL), y1 = Math.floor((q.y + hh) / CELL);
+      let hit = false;
+      for (let gx = x0; gx <= x1 && !hit; gx++) for (let gy = y0; gy <= y1 && !hit; gy++) {
+        for (const r of grid.get(gx * 4096 + gy) ?? []) if (q.x - hw < r[2] && q.x + hw > r[0] && q.y - hh < r[3] && q.y + hh > r[1]) { hit = true; break; }
+      }
+      if (hit) continue;
+      const rect: [number, number, number, number] = [q.x - hw, q.y - hh, q.x + hw, q.y + hh];
+      for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+        const k = gx * 4096 + gy; const cell = grid.get(k); if (cell) cell.push(rect); else grid.set(k, [rect]);
+      }
+      (same ?? seenLine.set(b.line, []).get(b.line)!).push([q.x, q.y]);
+      out.get(g)!.push(b);
+    }
+    placed = { key, out };
+    return out;
+  }
+  function badgeLayers(zoom: number): Layer[] {
+    if (zoom < 11) return [];
+    const b = badges();
+    const sel = selectedLine;
+    const keep = (x: Badge) => (sel ? x.line === sel : focusModes ? focusModes.has(x.mode) : true);
+    const regional = (x: Badge) => x.mode !== 'rail' || zoom >= 12.8;
+    const src = filterCache(sel, focusModes, zoom >= 12.8, zoom >= BUS_LINES_ZOOM - 0.5 || (!!focusModes?.has('bus') && zoom >= 13) || (!!sel && sel.startsWith('bus:')), zoom >= 12.8, () => [
+      ['rail', b.rail.filter((x) => keep(x) && regional(x))],
+      ['surface', zoom >= 12.8 ? b.tram.filter(keep) : []],
+      ['bus', b.bus2.filter(keep)],
+    ]);
+    const shown = declutter(src.map(([id, d]) => [id, id === 'bus' && !src.busOn ? [] : d] as [string, Badge[]]));
+    const Z0: Record<string, number> = { rail: 11, surface: 12.8, bus: 13 };
+    const out: Layer[] = [];
+    for (const [id] of src) {
+      const data = shown.get(id) ?? [];
+      const z0 = Z0[id];
+      if (!data.length) continue;
+      const a = Math.round(255 * clamp01((zoom - z0) / 0.6));
+      out.push(new TextLayer<Badge>({
+        id: `transit-badges-${id}`, data,
+        getPosition: (d: Badge) => d.pos, getText: (d: Badge) => d.text,
+        getColor: (d: Badge) => [d.fg[0], d.fg[1], d.fg[2], a],
+        getBackgroundColor: (d: Badge) => [d.bg[0], d.bg[1], d.bg[2], Math.round(a * 0.96)],
+        background: true, backgroundPadding: [5, 2, 5, 2], backgroundBorderRadius: id === 'rail' ? 4 : 9,
+        getSize: id === 'rail' ? 12.5 : 11.5, sizeUnits: 'pixels',
+        fontFamily: 'Inter, system-ui, -apple-system, sans-serif', fontWeight: 800, characterSet: 'auto',
+        getTextAnchor: 'middle', getAlignmentBaseline: 'center',
+        billboard: true,
+        updateTriggers: { getColor: a, getBackgroundColor: a },
+        parameters: ON_TOP_2D,
+      } as any));
+    }
+    return out;
+  }
+  const ON_TOP_2D = { depthCompare: 'always', depthWriteEnabled: false } as const;
+  // filtered badge lists, rebuilt only when what's filtered on changes (stable arrays keep deck from re-uploading)
+  let fc: { k: string; v: [string, Badge[]][] & { busOn: boolean } } | null = null;
+  function filterCache(sel: string | null, fm: Set<Mode> | null, tramOn: boolean, busOn: boolean, regOn: boolean, make: () => [string, Badge[]][]) {
+    const k = [sel, fm ? [...fm].join() : '', tramOn, regOn, badgeCache?.src === linePaths, badgeCache?.bus.length, busPaths.length].join('|');
+    if (!fc || fc.k !== k) fc = { k, v: Object.assign(make(), { busOn }) };
+    fc.v.busOn = busOn;
+    return fc.v;
+  }
+
   function networkLayers(zoom: number): Layer[] {
     if (focusModes) return focusNetworkLayers();
     const sel = selectedLine;
@@ -915,7 +1049,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       if (!controller.visible) return [];
       const { now, zoom } = frame(nowMs);
       if ((zoom >= BUS_LINES_ZOOM - 0.5 || focusModes?.has('bus')) && busLinesState === 'none' && version) void loadBusLines();
-      return [...(opts.network === false ? [] : networkLayers(zoom)), ...vehicleLayers(now, zoom)];
+      return [...(opts.network === false ? [] : networkLayers(zoom)), ...vehicleLayers(now, zoom), ...(opts.network === false ? [] : badgeLayers(zoom))];
     },
 
     meta(): LayerMeta {
