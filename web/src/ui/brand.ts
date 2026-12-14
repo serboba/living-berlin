@@ -23,6 +23,9 @@ export function createBrand(weather: WeatherSource | null) {
     h('div', { class: 'lb-brand-top' }, wordmark(), h('span', { class: 'lb-live-tag', title: 'Live data' }, h('i'), 'Live')),
     h('div', { class: 'lb-brand-row' }, clock, date),
     chip,
+    h('p', { class: 'lb-byline' }, 'by ',
+      h('a', { href: 'https://www.linkedin.com/in/servet-bora-bayraktar/', target: '_blank', rel: 'noopener', text: 'Servet Bora Bayraktar' }),
+      ' · ', h('a', { href: 'https://world.pja.fyi', target: '_blank', rel: 'noopener', text: 'Living World' })),
   );
 
   let lastIcon = '';

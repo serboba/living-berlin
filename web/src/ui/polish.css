@@ -40,3 +40,10 @@ html.lb-ambient .maplibregl-canvas-container { cursor: none; }
 .lb-ambient-cap small { display: block; margin-top: 10px; font-size: 11.5px; color: rgba(244, 246, 251, 0.55); letter-spacing: 0.04em; text-transform: uppercase; }
 @media (max-width: 699px) { .lb-ambient-cap b { font-size: 20px; } .lb-ambient-cap { bottom: max(22px, env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: reduce) { .lb-ambient-cap { transition: opacity 0.4s ease; transform: none; } }
+
+/* "by …" line (brand card + credits), like Living Boston's byline */
+.lb-byline { margin: 8px 0 0; font-size: 11.5px; line-height: 1.3; color: var(--lb-muted); }
+.lb-byline a { color: var(--lb-soft); text-decoration: none; }
+.lb-byline a:hover { color: var(--lb-text); text-decoration: underline; }
+.lb-credits-by { margin: 0 0 12px !important; font-size: 13px; line-height: 1.5; color: var(--lb-text); }
+.lb-credits-by a { color: var(--lb-accent); }

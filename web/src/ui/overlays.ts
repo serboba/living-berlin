@@ -41,8 +41,14 @@ export function createCredits(credits: () => Promise<string[]>) {
   const note = h('p', { class: 'lb-credits-note', text: 'Vehicle positions are estimated from the timetable and live delay predictions, not GPS. Not for navigation.' });
   const standing = h('p', { class: 'lb-credits-standing' },
     'Independent project. Not affiliated with or endorsed by VBB, BVG, S-Bahn Berlin, Deutsche Bahn, DWD, nextbike or the State of Berlin. Each info card says whether what it shows is observed, estimated, scheduled or simulated. Licences: ',
-    h('a', { href: 'https://github.com/serboba/berlin-experimental/blob/main/DATA_LICENSES.md', target: '_blank', rel: 'noopener noreferrer', text: 'DATA_LICENSES.md' }), '.');
-  const inner = h('div', { class: 'lb-sheet-body' }, list, note, standing);
+    h('a', { href: 'https://github.com/serboba/living-berlin/blob/main/DATA_LICENSES.md', target: '_blank', rel: 'noopener noreferrer', text: 'DATA_LICENSES.md' }), '.');
+  const ext = (text: string, href: string) => h('a', { href, target: '_blank', rel: 'noopener', text });
+  const byline = h('p', { class: 'lb-credits-by' },
+    'Living Berlin is by ', ext('Servet Bora Bayraktar', 'https://www.linkedin.com/in/servet-bora-bayraktar/'), '. ',
+    'Part of ', ext('Living World', 'https://world.pja.fyi'), '. ',
+    'The code is open: ', ext('source on GitHub', 'https://github.com/serboba/living-berlin'), '. Found something wrong? ',
+    ext('Report it', 'https://github.com/serboba/living-berlin/issues'), '.');
+  const inner = h('div', { class: 'lb-sheet-body' }, byline, list, note, standing);
   let ctl: ReturnType<typeof toggler>;
   const p = panel('lb-credits', 'Data & credits', 'lb-credits', [inner], () => ctl.hide());
   const load = async () => {
