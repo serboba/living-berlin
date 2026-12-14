@@ -2,6 +2,7 @@
 // Keep these stable: several modules are developed in parallel against them.
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
+import type { FollowTarget } from '../../../shared/follow-framing.ts';
 
 export type LayerId = 'transit' | 'bikes' | 'radar' | (string & {});
 
@@ -37,6 +38,8 @@ export interface Selection {
   asOf?: number | null;
   /** Photo at the top of the card (thumbnail URL on upload.wikimedia.org + the attribution its licence requires). */
   photo?: CardPhoto | null;
+  /** What the follow camera needs to frame it: its length (a whole train), heading and height. Read every frame. */
+  followTarget?(): FollowTarget | null;
   /** Show the Follow button (things that move). Defaults to true for kind 'vehicle', false otherwise. */
   followable?: boolean;
   /** card header label, overriding the generic one for its kind (e.g. "Aircraft") */

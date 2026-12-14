@@ -41,7 +41,7 @@ export function mountHud(opts: MountHudOptions): Hud {
     onClose: () => hud.showSelection(null),
     onFollow: (on) => {
       if (!on) camera.stopFollow();
-      else if (card.selection) camera.startFollow(() => card.selection?.position() ?? null);
+      else if (card.selection) camera.startFollow(() => card.selection?.position() ?? null, () => card.selection?.followTarget?.() ?? null);
     },
   });
   const camera = createCamera(map, {
@@ -57,6 +57,20 @@ export function mountHud(opts: MountHudOptions): Hud {
         return [0, (top + r.top) / 2 - H / 2];
       }
       return [r.left / 2 - W / 2, 0];
+    },
+    // Follow frames the vehicle in the map area no panel covers: the card (right side, or the bottom sheet) and the
+    // open Layers panel down the left
+    freeInset: () => {
+      const W = window.innerWidth, H = window.innerHeight, ins = { left: 0, right: 0, top: 0, bottom: 0 };
+      if (card.selection && !card.el.hidden) {
+        const r = card.el.getBoundingClientRect();
+        if (r.width > W * 0.8) ins.bottom = Math.max(0, H - r.top + 12);
+        else if (r.left > W / 2) ins.right = Math.max(0, W - r.left + 12);
+        else ins.left = Math.max(0, r.right + 12);
+      }
+      const tl = root.querySelector('.lb-zone--tl')?.getBoundingClientRect();
+      if (tl && tl.height > H * 0.45 && tl.right < W * 0.45) ins.left = Math.max(ins.left, tl.right + 12);
+      return ins;
     },
     onPick: () => rail?.closeMenu(),
     onFollowChange: (f) => {

@@ -3,6 +3,7 @@
   "id": "berlin",
   "name": "Berlin",
   "title": "Living Berlin",
+  "by": { "name": "Servet Bora Bayraktar", "url": "https://www.linkedin.com/in/servet-bora-bayraktar/" },
   "region": "Berlin and Brandenburg",
   "description": "A miniature Berlin built from open data, from Mitte to BER.",
   "tz": "Europe/Berlin",

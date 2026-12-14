@@ -1134,6 +1134,11 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         if (!v || (v.died && serverNow() - v.died > FADE_S)) return null;
         return [v.x, v.y];
       },
+      // the whole consist (v.x/v.y is its middle) and the heading it is drawn with
+      followTarget() {
+        const v = vehicles.get(key);
+        return v ? { lengthM: v.len || SPEC[v.mode].len, heading: v.shown ? v.ang : v.brg } : null;
+      },
     };
     return sel;
   }

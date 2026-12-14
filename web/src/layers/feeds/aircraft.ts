@@ -473,6 +473,12 @@ export default function createAircraftLayer(): LayerController {
         const p = get();
         return p && p.alpha > 0.02 ? [p.x, p.y] : null;
       },
+      // framed from further out than a train, with its height so the camera keeps the aircraft (not the ground under
+      // it) in view
+      followTarget() {
+        const p = get();
+        return p ? { lengthM: p.len, heading: p.a.track ?? p.a.heading ?? p.yaw, altM: p.a.ground ? 0 : p.z, air: true } : null;
+      },
     };
   }
 
