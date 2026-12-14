@@ -116,7 +116,7 @@ function halos(cap: number) {
     fragmentShader: /* glsl */ `precision highp float; uniform float uLamps,uTime,uCore; varying vec4 vC; void main(){
       vec2 q=gl_PointCoord*2.-1.; float d=length(q); if(d>1.) discard;
       float k=vC.a>1.5?1.:vC.a; float h=exp(-d*d*3.2)*(.6+.35*uLamps)*k;
-      if(vC.a>1.5){ float r=abs(d-.62-.08*sin(uTime*3.)); h+=smoothstep(.07,.0,r)*.9; }
+      if(vC.a>1.5) h=min(1.,h*1.3); // selected: only a slightly stronger glow, no ring
       vec3 c=vC.rgb*(1.25+uLamps*1.2);
       // at mid zoom, where the models are small, a solid dot in the line colour with a white rim (as the classic app)
       float R=vC.a>1.5?.1:.2, aa=fwidth(d)*1.2, dot=(1.-smoothstep(R-aa,R+aa,d))*uCore, rim=(1.-smoothstep(R+.07-aa,R+.07+aa,d))*uCore;

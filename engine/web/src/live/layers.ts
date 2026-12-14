@@ -22,9 +22,9 @@ export const LAYERS: Layer[] = [
   { id: 'roads', name: 'Road closures & hazards', group: 'Streets', on: true, events: ['traffic', 'road-closure'], icon: 'cone', color: '#d9772b', far: 6 },
   { id: 'speed', name: 'Live traffic (VIZ Berlin)', group: 'Streets', on: true, kinds: ['roadsegment'], icon: 'car', color: '#9a9a4d', far: 99 },
   { id: 'construction', name: 'Roadworks', group: 'Streets', on: false, events: ['construction', 'public-works'], icon: 'cone', color: '#c9a23f', far: 3.2 },
-  { id: 'bikes', name: 'Bike & scooter sharing', group: 'Streets', on: true, kinds: ['bikeshare'], icon: 'bike', color: '#2f7fc1', far: 1.4 },
+  { id: 'bikes', name: 'Bike & scooter sharing', group: 'Streets', on: false, kinds: ['bikeshare'], icon: 'bike', color: '#2f7fc1', far: 1.4 },
   // drawn by berlin/extras/zones3d.ts (Dott's GBFS geofences), close up only
-  { id: 'zones', name: 'E-scooter no-parking zones', group: 'Streets', on: true, icon: 'alert', color: '#d0505a', far: 3, note: 'close up' },
+  { id: 'zones', name: 'E-scooter no-parking zones', group: 'Streets', on: false, icon: 'alert', color: '#d0505a', far: 3, note: 'close up' },
   // Living Berlin's city content (berlin/adapters/{markets,landmarks,wall,food,viewpoints}*.ts, drawn in 3D by berlin/city/ and berlin/extras/): entities of kind "place", told apart by source
   { id: 'markets', name: 'Christmas & weekly markets', group: 'City life', on: true, kinds: ['place'], icon: 'star', color: '#e2a93b', far: 3, sources: /^markets$/ },
   { id: 'landmarks', name: 'Landmarks', group: 'City life', on: true, kinds: ['place'], icon: 'venue', color: '#a9825a', far: 3.2, sources: /^landmarks$/ },
@@ -44,6 +44,8 @@ const choose = (ls: Layer[] | undefined, src: string) => ls?.find((l) => (!l.sou
 export const layerOfEntity = (e: Entity) => choose(eMap.get(e.kind), e.source);
 export const layerOfEvent = (e: CityEvent) => choose(vMap.get(e.kind), e.source);
 const KEY = 'lb.layers';
+// once: bikes/scooters and the no-parking zones became off by default, so drop the old saved "on" for them
+try { if (!localStorage.getItem('lb.layers.off1')) { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); delete s.bikes; delete s.zones; localStorage.setItem(KEY, JSON.stringify(s)); localStorage.setItem('lb.layers.off1', '1'); } } catch { /* private mode */ }
 try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); for (const l of LAYERS) if (l.id in s) l.on = !!s[l.id]; } catch { /* private mode */ }
 export const layer = (id: string) => LAYERS.find((l) => l.id === id)!;
 /** A layer that arrives after start (a baked overlay): placed before the last group, with the choice the visitor saved for it. */

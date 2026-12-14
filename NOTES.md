@@ -1016,3 +1016,13 @@ The Three.js engine is now the main site; the classic MapLibre app moved to /cla
   requests went there, all with ACAO `*`, and the city loaded. tsc, typecheck:engine and vitest (193 tests) pass.
 - **Still mentions /3d/**: `.github/workflows/bake-city.yml` (release notes text, and it still creates a release +
   pin PR rather than updating engine/cities/berlin/city/); left to the session that owns .github/.
+
+## TODO (user feedback 2026-12-14, for the next session)
+
+Done now: bikes/scooters and the e-scooter no-parking zones are off by default (old saved "on" is cleared once); the selected vehicle no longer gets the animated ring, only a slightly stronger glow.
+
+Still to do, in order:
+1. **Vehicle markers look poor.** The halo dots (`halos()` in `engine/web/src/berlin/transit/map.ts`, plus the `dots` Points in `engine/web/src/live/fleet.ts`) read as low-quality blurry circles. Wanted: vehicles drawn as small trains/wagons (articulated cars along the track, line colour, heading-aligned), like classic's vehicles, which were big when zoomed out and shrank to true size when zoomed in. Classic did this in `web/src/layers/transit.ts` (size by zoom). Replace the soft halo with crisp shapes at mid/far zoom and real wagon models close up; keep the line-colour glow subtle.
+2. **Focus views (second bar):** after picking U-Bahn or S-Bahn, check the other modes really drop out and the chosen mode's vehicles stand out (user saw everything still showing). Verify on the live site, with `window.lb.transitMap.getFocus()`.
+3. **Look regressed vs the earlier engine build:** the user felt quality was better before the HUD/layout change (faster now, but softer). Compare quality tier, DPR and fog settings (`engine/web/src/engine/device.ts`, `env.ts`); there is also more fog than wanted, so reduce the default fog density.
+4. Commit visual baselines (`npm run test:visual:update`) once the look is settled.
