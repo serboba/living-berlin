@@ -137,9 +137,10 @@ export function mountHud(c: HudContext) {
     const panelEl = () => document.querySelector<HTMLElement>('aside.panel');
     const sel0 = app.select.bind(app);
     (app as any).select = (s: any, fly?: boolean) => { sel0(s, fly); const p = panelEl(); if (p) p.classList.toggle('peek', !!s && isPhone()); };
-    document.addEventListener('click', (e) => {
-      const p = panelEl(), t = e.target as HTMLElement;
-      if (!p || !p.classList.contains('peek') || !p.contains(t) || t.closest('button,a,input,select,label')) return;
+    // on the card element itself (it stays while its content is redrawn about once a second), on pointer up
+    panelEl()?.addEventListener('pointerup', (e) => {
+      const p = e.currentTarget as HTMLElement, t = e.target as HTMLElement;
+      if (!p.classList.contains('peek') || t.closest?.('button,a,input,select,label')) return;
       p.classList.remove('peek'); p.scrollTop = 0;
     });
   }
