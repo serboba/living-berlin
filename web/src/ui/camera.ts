@@ -53,6 +53,7 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
   let lastPitch = 60;
   let follow: (() => [number, number] | null) | null = null;
   let followZoom = 0;
+  let followStarted = 0;
 
   const setCurrent = (p: CameraPreset | null) => {
     current = p;
@@ -100,7 +101,9 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
   canvas.addEventListener('pointerdown', userTouched);
   canvas.addEventListener('wheel', userTouched, { passive: true });
   // The user zooming while following takes over the zoom level; the camera keeps tracking the centre.
-  map.on('zoomstart', (e: any) => { if (e.originalEvent && follow) followZoom = NaN; });
+  // Ignored for a moment after Follow is pressed: leftover scroll/trackpad inertia from zooming out still fires zoomstart
+  // with an originalEvent, which used to cancel the zoom-in straight away (the camera tracked but stayed far out).
+  map.on('zoomstart', (e: any) => { if (e.originalEvent && follow && performance.now() - followStarted > 1500) followZoom = NaN; });
 
   // ---------- follow ----------
   function startFollow(pos: () => [number, number] | null) {
@@ -108,6 +111,7 @@ export function createCamera(map: maplibregl.Map, opts: { onFollowChange: (f: bo
     if (!p) return false;
     map.stop();
     follow = pos;
+    followStarted = performance.now();
     followZoom = Math.max(map.getZoom(), 15.6);
     opts.onFollowChange(true);
     return true;
