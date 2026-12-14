@@ -152,7 +152,7 @@ class TransitFeed {
           route: route ?? ro.line, line: ro.name, lineKey: ro.line, mode: ro.mode, modeName: kindLabel(ro.mode, ro.name), color: this.paint(ro.color, delay ?? undefined, isLive || delay != null), lineColor: ro.color, realtime: isLive || delay != null,
           to: det?.to, stop: det?.stop, status: det?.status, delay: delay ?? undefined, delayText: delayText(delay),
           position: isLive ? 'live GPS fix (BVG), carried forward on the timetable' : delay != null ? 'timetable with live delay' : 'timetable only',
-          cars: cars(ro.mode, ro.name), trip: key,
+          cars: cars(ro.mode, ro.name), trip: key, artic: ro.mode === 'bus' && /^(M|X)\d/.test(ro.name) ? 1 : undefined,
         }).filter(([, v]) => v !== undefined && v !== null)),
       });
     });

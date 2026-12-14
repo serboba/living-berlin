@@ -61,6 +61,9 @@ function ga() { const b = new B(); b.tube(0, [[-4, 0.25, 1.4], [-3.6, 0.6, 1.5],
 export const MODELS: Record<string, { geo: THREE.BufferGeometry; len: number }> = Object.fromEntries(Object.entries({
   subway: [railcar(20, 3, 3.7, '#c9cccd', 'stripe'), 20], trolley: [railcar(21, 2.65, 3.6, '#ffffff', 'full', '#dfe0dc'), 21], coach: [railcar(25.5, 3.1, 4.7, '#b4b8ba', 'stripe'), 25.5],
   loco: [(() => { const b = new B(); b.box(0, 0.4, 0, 2.7, 1, 17.5, dark); b.box(0, 1.3, 0.8, 3.05, 3.1, 16, '#b9b6c2', { tint: 0.55 }); b.box(0, 1.3, -8.2, 3.05, 2.4, 2.4, '#80276C', { tint: 0.6, tz: 0.5, dz: 0.5 }); b.box(0, 3, -7.2, 2.8, 0.9, 1.2, glass); b.box(0, 4.4, 2, 1.8, 0.4, 8, '#6f6f73'); for (const s of [-0.9, 0.9]) b.box(s, 1.6, -9.4, 0.4, 0.3, 0.2, '#fff', { glow: 2 }); return b; })(), 18.5],
+  // the bellows between two cars of a train, and the two halves of an articulated bus (drawn bending at the joint)
+  gangway: [(() => { const b = new B(); b.box(0, 0.55, 0, 2.3, 2.7, 1, '#2c2f33'); b.box(0, 3.1, 0, 2.0, 0.3, 1, '#474b50'); return b; })(), 1],
+  busF: [bus(10.6, false, 1), 10.6], busR: [bus(7.4, false, 1), 7.4],
   bus: [bus(12.2, false, 1), 12.2], artic: [bus(18.3, true, 1), 18.3], shuttle: [bus(8, false, 0.9), 8], ferry: [ferry(), 30],
   narrow: [airliner(39, 35, 1.95, 2), 39], wide: [airliner(64, 60, 3, 2), 64], quad: [airliner(71, 66, 3.1, 4, { hump: true }), 71], regional: [airliner(32, 27, 1.4, 2, { tTail: true }), 32], prop: [airliner(22, 27, 1.2, 2, { tProp: true }), 22], bizjet: [airliner(20, 19, 1.05, 2, { tTail: true }), 20], ga: [ga(), 9], heli: [heli(), 13],
   container: [container(), 100], tanker: [tanker(), 100], cruise: [cruise(), 100], tug: [tug(), 28], sail: [sail(), 14], boat: [boat(), 20], fishing: [fishing(), 24],

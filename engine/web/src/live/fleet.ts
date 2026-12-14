@@ -64,7 +64,7 @@ export class Fleet {
   }
   private style(t: Track) {
     const e = t.e, p = e.props, cs = String(p.callsign ?? ''); let c = String(p.color ?? '');
-    switch (e.kind) { case 'subway': t.model = 'subway'; break; case 'lightrail': t.model = 'trolley'; break; case 'commuter': t.model = 'coach'; c ||= '#80276C'; break; case 'amtrak': t.model = 'coach'; c ||= '#1c5c8c'; break; case 'bus': t.model = 'bus'; c ||= '#FFC72C'; break; case 'silverline': t.model = 'artic'; c = '#8a959c'; break; case 'shuttle': t.model = 'shuttle'; c ||= '#b5653a'; break; case 'ferry': t.model = 'ferry'; c = '#2f86a6'; break; case 'helicopter': t.model = 'heli'; c ||= '#c25b3a'; break; case 'aircraft': t.model = aircraftModel(String(p.type ?? ''), String(p.category ?? '')); c = AIRLINE.find(([r]) => r.test(cs))?.[1] ?? c; c ||= '#7d8a94'; break;
+    switch (e.kind) { case 'subway': t.model = 'subway'; break; case 'lightrail': t.model = 'trolley'; break; case 'commuter': t.model = 'coach'; c ||= '#80276C'; break; case 'amtrak': t.model = 'coach'; c ||= '#1c5c8c'; break; case 'bus': t.model = p.artic ? 'artic' : 'bus'; c ||= '#FFC72C'; break; case 'silverline': t.model = 'artic'; c = '#8a959c'; break; case 'shuttle': t.model = 'shuttle'; c ||= '#b5653a'; break; case 'ferry': t.model = 'ferry'; c = '#2f86a6'; break; case 'helicopter': t.model = 'heli'; c ||= '#c25b3a'; break; case 'aircraft': t.model = aircraftModel(String(p.type ?? ''), String(p.category ?? '')); c = AIRLINE.find(([r]) => r.test(cs))?.[1] ?? c; c ||= '#7d8a94'; break;
       case 'vessel': t.model = ({ cargo: 'container', container: 'container', tanker: 'tanker', tug: 'tug', pilot: 'boat', passenger: 'ferry', ferry: 'ferry', cruise: 'cruise', sailing: 'sail', fishing: 'fishing', research: 'fishing' } as any)[String(p.class)] ?? 'boat'; c ||= ({ cargo: '#3a5a7a', container: '#3a5a7a', tanker: '#9a4a38', tug: '#c98a2b', cruise: '#2f6da8', sailing: '#e8dcc0', fishing: '#3d7d78' } as any)[String(p.class)] ?? '#56707f'; break; }
     if (c) t.color.set(c);
   }
@@ -91,17 +91,40 @@ export class Fleet {
       if (this.trails && (air || t.kind === 'ferry' || t.kind === 'vessel')) { const dtm = air ? 700 : 2500, cap = air ? 110 : 90; if (now - t.tt > dtm / Math.max(1, this.playback)) { t.tt = now; if (Math.hypot(px - t.x, pz - t.z) < 3000 && (t.tn === 0 || Math.hypot(t.trail[((t.ti + cap - 1) % cap) * 3] - t.x, t.trail[((t.ti + cap - 1) % cap) * 3 + 2] - t.z) > (air ? 18 : 5))) { if (!t.trail.length) t.trail = new Float32Array(cap * 3); t.trail.set([t.x, t.y + (air ? 2 * sc : 0.8), t.z], t.ti * 3); t.ti = (t.ti + 1) % cap; t.tn = Math.min(cap, t.tn + 1); } } const L = t.tn; if (L > 1 && (!t.e.props.onGround || !air)) { let lx = t.x, ly = t.y + (air ? 2 * sc : 0.8), lz = t.z; for (let i = 1; i <= L && tn < 39990; i++) { const j = ((t.ti - i + cap) % cap) * 3, a = (1 - i / (L + 1)) ** 1.5 * (t.e.id === this.selected ? 0.95 : 0.42) * t.fade; if (Math.hypot(lx - t.trail[j], lz - t.trail[j + 2]) < 2500) { tp.setXYZ(tn, lx, ly, lz); tp.setXYZ(tn + 1, t.trail[j], t.trail[j + 1], t.trail[j + 2]); tc.setXYZW(tn, 0.95, 0.95, 0.92, a); tc.setXYZW(tn + 1, 0.95, 0.95, 0.92, a * 0.95); tn += 2; } lx = t.trail[j]; ly = t.trail[j + 1]; lz = t.trail[j + 2]; } } }
       sph.center.set(t.x, t.y, t.z); sph.radius = model.len * sc * 6; if (!fr.intersectsSphere(sph)) continue; this.visible.push(t); const sel = t.e.id === this.selected ? 1 : t.e.id === this.hover ? 0.6 : 0, ghost = t.u === 1, dm = sel !== 1 && this.dim(t), col = dm ? this.dimC.copy(t.color).lerp(Fleet.GREY, 0.82) : t.color;
       if (dotA > 0.01 && !air && this.dotN < 3000) { dp.setXYZ(this.dotN, t.x, t.y + 4 * sc, t.z); dc.setXYZW(this.dotN++, col.r, col.g, col.b, dotA * t.fade * (t.kind === 'bus' ? 0.75 : 1) * (ghost ? 0.6 : 1) * (dm ? 0.25 : 1)); }
-      if (t.path && this.rail[String(t.e.props.route)] && t.kind !== 'ferry' && t.kind !== 'silverline') this.consist(t, sc, sel, ghost, col);
+      if (t.path && t.kind === 'bus' && t.e.props.artic && sc <= 3) this.artic(t, sc, sel, ghost, col); else if (t.path && this.rail[String(t.e.props.route)] && t.kind !== 'ferry' && t.kind !== 'silverline') this.consist(t, sc, sel, ghost, col);
       else { const sx = t.kind === 'vessel' ? (Math.max(8, Number(t.e.props.length) || 20) / model.len) * sc : sc; this.E.set(pitch, (-t.hd * Math.PI) / 180, -bank); this.Q.setFromEuler(this.E); this.V.set(t.x, t.y, t.z); this.S.setScalar(sx * t.fade); this.M.compose(this.V, this.Q, this.S); this.b(t.model, ghost).add(this.M, col, t.seed, sel); }
       if ((t.kind === 'vessel' || t.kind === 'ferry') && this.wakeN < 128) { const v = t.kind === 'ferry' ? (t.path ? Math.abs(t.s1 - t.s0) / (t.T / 1000) : Math.hypot(t.x1 - t.x0, t.z1 - t.z0) / (t.T / 1000)) : t.speed; if (v > 1 && k < 1.01) { const L = model.len * sc * (t.kind === 'vessel' ? (Math.max(8, Number(t.e.props.length) || 20) / model.len) : 1); this.E.set(0, (-t.hd * Math.PI) / 180, 0); this.Q.setFromEuler(this.E); this.V.set(t.x, tide + 0.25, t.z); this.S.set(L * 1.5, 1, L * Math.min(6, 1.5 + v * 0.45)); this.M.compose(this.V, this.Q, this.S); this.wake.setMatrixAt(this.wakeN++, this.M); } }
     }
     for (const b of this.batch.values()) b.flush(); for (const a of [dp, dc]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.dotN * a.itemSize); a.needsUpdate = this.dotN > 0; } this.dots.geometry.setDrawRange(0, this.dotN); this.dots.visible = this.dotN > 0; for (const a of [tp, tc]) { a.clearUpdateRanges(); a.addUpdateRange(0, tn * a.itemSize); a.needsUpdate = tn > 0; } this.trailMesh.geometry.setDrawRange(0, tn); this.trailMesh.visible = tn > 0; this.wake.count = this.wakeN; this.wake.visible = this.wakeN > 0; this.wake.instanceMatrix.needsUpdate = this.wakeN > 0;
   }
-  /** Multi-car trains bend along the track. */
+  /** Multi-car trains bend along the track like a real kinematic chain: every car rides on two bogies (front and rear
+   *  points on the track, at ±36% of its length), sits on the chord between them and points from rear to front, so it
+   *  stays on the rails through curves; short bellows join the cars. */
   private consist(t: Track, sc: number, sel: number, ghost: boolean, col: THREE.Color = t.color) {
-    const p = t.path!, o = this.o, rawCars = Number(t.e.props.cars) || 1, cars = t.kind === 'subway' ? Math.max(rawCars, t.e.props.route === 'Blue' || t.e.props.route === 'Red' || t.e.props.route === 'Orange' ? 6 : 1) : t.kind === 'lightrail' ? Math.min(2, Math.max(1, rawCars)) : 6, shown = sc > 3 ? Math.min(cars, t.kind === 'lightrail' ? 2 : 4) : cars, M = t.kind === 'commuter' || t.kind === 'amtrak' ? 'coach' : t.model, step = (MODELS[M].len + 0.8) * sc;
-    for (let i = 0; i < shown; i++) { const s = t.s - t.sgn * step * (i - (sc > 3 ? (shown - 1) / 2 : 0)); p.at(s, o); let { x, y, z } = o; const over = s < 0 ? s : s > p.len ? s - p.len : 0; x += o.tx * over; z += o.tz * over; const sl = t.sgn; this.E.set(0, Math.atan2(-o.tx * sl, -o.tz * sl) + 0, 0); this.Q.setFromEuler(this.E); this.V.set(x, y, z); this.S.setScalar(sc * t.fade); this.M.compose(this.V, this.Q, this.S); this.b(i === 0 && M === 'coach' ? 'loco' : M, ghost || o.u === 1).add(this.M, col, t.seed, sel); }
+    const p = t.path!, o = this.o, raw = Math.max(1, Number(t.e.props.cars) || 1);
+    const cars = t.kind === 'lightrail' ? Math.min(3, raw) : t.kind === 'commuter' || t.kind === 'amtrak' ? Math.max(raw, 5) : raw;
+    const shown = sc > 3 ? Math.min(cars, t.kind === 'lightrail' ? 2 : 4) : cars, M = t.kind === 'commuter' || t.kind === 'amtrak' ? 'coach' : t.model;
+    const L = MODELS[M].len * sc, gap = 0.5 * sc, step = L + gap, half = L * 0.36, mid = sc > 3 ? (shown - 1) / 2 : 0, g = t.sgn;
+    const pt = (s: number) => { p.at(s, o); const over = s < 0 ? s : s > p.len ? s - p.len : 0; return [o.x + o.tx * over, o.y, o.z + o.tz * over, o.u] as const; };
+    const ghostAt = (u: number) => ghost || u === 1;
+    for (let i = 0; i < shown; i++) {
+      const c = t.s - g * step * (i - mid), f = pt(c + g * half), r = pt(c - g * half);
+      this.place((f[0] + r[0]) / 2, (f[1] + r[1]) / 2, (f[2] + r[2]) / 2, f[0] - r[0], f[2] - r[2], sc * t.fade);
+      this.b(i === 0 && M === 'coach' ? 'loco' : M, ghostAt(f[3])).add(this.M, col, t.seed, sel);
+      if (i > 0 && sc <= 3) { const a = pt(c + g * (L / 2 + gap / 2) - g * 0.3), bb = pt(c + g * (L / 2 + gap / 2) + g * 0.3); this.place(a[0], a[1], a[2], bb[0] - a[0], bb[2] - a[2], sc * t.fade); this.b('gangway', ghostAt(a[3])).add(this.M, col, t.seed, sel); }
+    }
   }
+  /** An articulated bus (Berlin's Metro and Express lines): front and rear sections hinged at the joint, each steered by its
+   *  axles on the road, so the bus folds through corners. */
+  private artic(t: Track, sc: number, sel: number, ghost: boolean, col: THREE.Color = t.color) {
+    const p = t.path!, o = this.o, g = t.sgn, F = MODELS.busF.len * sc, R = MODELS.busR.len * sc;
+    const pt = (s: number) => { p.at(s, o); const over = s < 0 ? s : s > p.len ? s - p.len : 0; return [o.x + o.tx * over, o.y, o.z + o.tz * over] as const; };
+    const j = t.s - g * (F * 0.5 - 0.3 * sc); // the joint, just behind the front section
+    const fF = pt(t.s + g * F * 0.45), fJ = pt(j), rR = pt(j - g * R * 0.9);
+    this.place((fF[0] + fJ[0]) / 2, (fF[1] + fJ[1]) / 2, (fF[2] + fJ[2]) / 2, fF[0] - fJ[0], fF[2] - fJ[2], sc * t.fade); this.b('busF', ghost).add(this.M, col, t.seed, sel);
+    this.place((fJ[0] + rR[0]) / 2, (fJ[1] + rR[1]) / 2, (fJ[2] + rR[2]) / 2, fJ[0] - rR[0], fJ[2] - rR[2], sc * t.fade); this.b('busR', ghost).add(this.M, col, t.seed, sel);
+  }
+  private place(x: number, y: number, z: number, dx: number, dz: number, scale: number) { this.E.set(0, Math.atan2(-dx, -dz), 0); this.Q.setFromEuler(this.E); this.V.set(x, y, z); this.S.setScalar(scale); this.M.compose(this.V, this.Q, this.S); }
   /** nearest visible thing to a screen point */
   pick(px: number, py: number, cam: THREE.Camera, w: number, h: number, r = 18): Track | null { let best: Track | null = null, bd = r * r; const v = this.V, mpp = this.en.mpp; for (const t of this.visible) { v.set(t.x, t.y + 1.5 * this.scaleOf(t, mpp), t.z).project(cam); const dx = ((v.x + 1) / 2) * w - px, dy = ((1 - v.y) / 2) * h - py, d = dx * dx + dy * dy; if (d < bd && v.z < 1) { bd = d; best = t; } } return best; }
 }
