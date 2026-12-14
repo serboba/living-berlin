@@ -1021,6 +1021,15 @@ The Three.js engine is now the main site; the classic MapLibre app moved to /cla
 
 Done now: bikes/scooters and the e-scooter no-parking zones are off by default (old saved "on" is cleared once); the selected vehicle no longer gets the animated ring, only a slightly stronger glow.
 
+Progress (later the same day): DONE, pushed and not yet seen by the user:
+- crisp vehicle markers (#1, first step)
+- U-Bahn filter verified live (#2)
+- lighter fog (#3)
+- station cards no longer append Nearby (#4; the bug itself did not reproduce headlessly, so ask the user to recheck)
+- network view with a "Dim city" toggle (#5)
+- thinner bar (#6)
+Still open: wagon-shaped vehicles (#1), quality comparison (#3), EV charging (#7), baselines (#8).
+
 Still to do, in order:
 1. **Vehicle markers look poor.** The halo dots (`halos()` in `engine/web/src/berlin/transit/map.ts`, plus the `dots` Points in `engine/web/src/live/fleet.ts`) read as low-quality blurry circles. Wanted: vehicles drawn as small trains/wagons (articulated cars along the track, line colour, heading-aligned), like classic's vehicles, which were big when zoomed out and shrank to true size when zoomed in. Classic did this in `web/src/layers/transit.ts` (size by zoom). Replace the soft halo with crisp shapes at mid/far zoom and real wagon models close up; keep the line-colour glow subtle.
 2. **Focus views (second bar):** after picking U-Bahn or S-Bahn, check the other modes really drop out and the chosen mode's vehicles stand out (user saw everything still showing). Verify on the live site, with `window.lb.transitMap.getFocus()`.
