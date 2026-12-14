@@ -272,6 +272,7 @@ export default function createSpaceLayer(): LayerController {
       fields.push(['Elements from', `${fmtDateTime(s.epoch.toISOString())} (CelesTrak)`]);
       return {
         kind: 'other',
+        followable: true,
         key,
         title: s.norad === ISS ? 'International Space Station' : s.name,
         subtitle: `${Math.round(l.altKm)} km up · ${Math.round(l.el)}° ${compass(l.az)}`,

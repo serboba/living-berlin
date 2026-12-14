@@ -37,6 +37,8 @@ export interface Selection {
   asOf?: number | null;
   /** Photo at the top of the card (thumbnail URL on upload.wikimedia.org + the attribution its licence requires). */
   photo?: CardPhoto | null;
+  /** Show the Follow button (things that move). Defaults to true for kind 'vehicle', false otherwise. */
+  followable?: boolean;
   /** Extra buttons in the card footer (e.g. the Wall's "Divided Berlin view"); `pressed` (a getter is fine) makes one a toggle. */
   actions?: CardAction[];
 }

@@ -119,6 +119,8 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       syncActions(next, true);
       gone.hidden = true;
       followBtn.disabled = false;
+      // stations, museums, markets… don't move: no Follow button (it also crowded the footer actions)
+      followBtn.hidden = !(next.followable ?? next.kind === 'vehicle');
       el.hidden = false;
       if (swapping) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
       requestAnimationFrame(() => el.classList.add('is-in'));
