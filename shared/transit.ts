@@ -152,3 +152,8 @@ export function consistFor(mode: Mode, name: string): Consist {
 }
 
 export const consistLength = (c: Consist) => c.lens.reduce((a, b) => a + b, 0) + c.gap * (c.lens.length - 1);
+
+/** Rail replacement buses (Schienenersatzverkehr): VBB publishes them as bus routes named after the rail line ("U6", "S41"). */
+export const isReplacement = (mode: Mode | string, name: string) => mode === 'bus' && /^(U|S)\d/.test(name);
+/** Human label for a route's kind, e.g. "U-Bahn", "Bus", "Replacement bus (SEV)". */
+export const kindLabel = (mode: Mode, name: string) => (isReplacement(mode, name) ? 'Replacement bus (SEV)' : MODE_LABEL[mode]);

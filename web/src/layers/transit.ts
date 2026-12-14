@@ -20,7 +20,7 @@ import { transitApi } from '../transit/client.ts';
 import { type LayerController, type LayerMeta, type Selection } from '../core/types.ts';
 import { focusView, type FocusId } from '../core/focus.ts';
 import {
-  MODE_LABEL, TRAM_COLOR, consistFor, consistLength, type Consist, BUS_COLOR, FERRY_COLOR, RAIL_COLOR,
+  MODE_LABEL, TRAM_COLOR, consistFor, isReplacement, kindLabel, consistLength, type Consist, BUS_COLOR, FERRY_COLOR, RAIL_COLOR,
   type Mode, type VehicleRow, type RoutesResponse, type LinesResponse, type TransitLine, type TripDetail,
 } from '../../../shared/transit.ts';
 
@@ -221,6 +221,7 @@ interface Veh {
   born: number; died: number; // server-clock seconds; died = 0 while alive
   hist: number[]; // [t, lon, lat, ...] past positions for the trail
   cons: Consist;
+  consKey?: string;
   len: number; // whole consist, metres
   trk: Float64Array | null; // track under the train: [lon, lat, dist, ...], dist from the tail end
   d0: number; d1: number; // head distance along trk at t0 / t1
@@ -433,6 +434,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         }
         Object.assign(v, { r, mode, lon0, lat0, lon1, lat1, t0, t1, brg, delay });
       }
+      // the formation follows the route: a vehicle first seen before the routes loaded (mode fell back to 'bus') or
+      // whose route index changed with a new timetable version gets its proper cars
+      const ck = `${mode}:${route?.name ?? ''}`;
+      if (v.consKey !== ck) { v.consKey = ck; v.cons = consistFor(mode, route?.name ?? ''); v.len = consistLength(v.cons); }
       if (tracks && trackOff) {
         const o = trackOff[ri], n = tracks[o + 2];
         v.d0 = tracks[o]; v.d1 = tracks[o + 1];
@@ -699,7 +704,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         const f = seg[k + 1] > seg[k] ? (at - seg[k]) / (seg[k + 1] - seg[k]) : 0;
         out.push({
           pos: [p[2 * k] + f * (p[2 * k + 2] - p[2 * k]), p[2 * k + 1] + f * (p[2 * k + 3] - p[2 * k + 1])],
-          text: d.name, bg: [...d.base, 245], fg: light ? [18, 20, 28, 255] : [255, 255, 255, 255],
+          text: isReplacement(d.mode, d.name) ? `SEV ${d.name}` : d.name, bg: [...d.base, 245], fg: light ? [18, 20, 28, 255] : [255, 255, 255, 255],
           line: d.line, mode: d.mode, prio: BADGE_PRIO[d.mode] + (i === 0 ? 5 : 0),
         });
       }
@@ -940,7 +945,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
 
   function title(r: Route | undefined, headsign: string | undefined): string {
     if (!r) return 'Vehicle';
-    const name = /^\d/.test(r.name) ? `${MODE_LABEL[r.mode]} ${r.name}` : r.name;
+    const name = isReplacement(r.mode, r.name) ? `Replacement bus ${r.name}` : /^\d/.test(r.name) ? `${MODE_LABEL[r.mode]} ${r.name}` : r.name;
     return headsign ? `${name} → ${shortStop(headsign)}` : name;
   }
 
@@ -956,7 +961,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         const v = vehicles.get(key);
         const r = routeOf(v) ?? r0;
         const d = v ? v.delay : det()?.delay ?? null;
-        return `${r ? MODE_LABEL[r.mode] : 'Vehicle'} · ${delayText(d, true)}${v?.died ? ' · arrived' : ''}`;
+        return `${r ? kindLabel(r.mode, r.name) : 'Vehicle'} · ${delayText(d, true)}${v?.died ? ' · arrived' : ''}`;
       },
       color: r0?.color ?? '#888888',
       get fields() {
@@ -964,7 +969,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         const r = routeOf(v) ?? r0;
         const d = det();
         const rows: [string, string][] = [];
-        if (r) rows.push(['Line', `${r.name} · ${MODE_LABEL[r.mode]}`]);
+        if (r) rows.push(['Line', `${r.name} · ${kindLabel(r.mode, r.name)}`]);
         if (d) rows.push(['Direction', cleanStop(d.headsign)]);
         const delay = v ? v.delay : d?.delay ?? null;
         rows.push(['Delay', delayText(delay, true)]);
