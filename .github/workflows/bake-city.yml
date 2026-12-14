@@ -1,0 +1,68 @@
+name: Bake 3D city tiles
+
+# Re-bakes the 3D engine's city (engine/, Living Boston's worldwide recipe: OpenStreetMap, Overture Maps, open elevation),
+# publishes it as a prerelease `city-tiles-<bake version>` with one asset, city-tiles.tar.gz, and opens a PR that pins it in
+# engine/cities/berlin/tiles.json. The production build downloads the pinned asset (tools/fetch-city-tiles.mjs).
+#
+# Manual only until it has been tested once (NOTES.md, "Engine migration: core"). Then enable the weekly schedule:
+#   schedule:
+#     - cron: '41 2 * * 0'   # Sundays 02:41 UTC
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write        # create the release, push the pin branch
+  pull-requests: write   # open the pin PR
+
+concurrency: bake-city
+
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CITY: berlin
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+
+      # ~1 GB of downloads (OSM extract, Overture, elevation) and 25-40 min of Python; writes data/city/
+      - name: Bake
+        working-directory: engine
+        run: TILES_DIR=../data sh tools/bake.sh
+
+      - name: Pack
+        id: pack
+        run: |
+          node tools/pack-city-tiles.mjs data/city data/release
+          echo "version=$(node -p "require('./engine/cities/berlin/tiles.json').version")" >> "$GITHUB_OUTPUT"
+          echo "files=$(node -p "require('./engine/cities/berlin/tiles.json').files")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release (skipped when this bake version is already published)
+        id: release
+        run: |
+          TAG="city-tiles-${{ steps.pack.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG exists"; echo "new=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          gh release create "$TAG" data/release/city-tiles.tar.gz \
+            --target "${{ github.sha }}" --prerelease --latest=false \
+            --title "City tiles ${{ steps.pack.outputs.version }} (3D engine bake, $(date -u +%F))" \
+            --notes "Baked 3D city for the engine app at /3d/ (not an app release). ${{ steps.pack.outputs.files }} files. Pinned by engine/cities/berlin/tiles.json; downloaded by tools/fetch-city-tiles.mjs during the production build. Data: © OpenStreetMap contributors (ODbL 1.0), Overture Maps Foundation, Mapzen Terrain Tiles on AWS. Engine: Living Boston (MIT)."
+          echo "new=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open a PR that pins the new release
+        if: steps.release.outputs.new == 'true'
+        run: |
+          B="bake/city-tiles-${{ steps.pack.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$B"
+          git add engine/cities/berlin/tiles.json
+          git commit -m "Pin city tiles ${{ steps.pack.outputs.version }}"
+          git push origin "$B"
+          gh pr create --base "${{ github.ref_name }}" --head "$B" \
+            --title "Pin 3D city tiles ${{ steps.pack.outputs.version }}" \
+            --body "The weekly bake published city-tiles-${{ steps.pack.outputs.version }}. Merging redeploys /3d/ with it."

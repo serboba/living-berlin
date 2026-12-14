@@ -776,3 +776,50 @@ Layer **"Landmarks in 3D"** (group City, on by default): `web/src/layers/feeds/l
   buildings under a landmark outline with material 255 (pilot data rebuilt); the pilot shader drops them while the
   landmarks layer draws, and shows them again when it is switched off.
 - **Gotcha**: Overpass `out tags geom` drops relation members (no geometry for multipolygons): use `out geom`.
+
+## Engine migration: core (Dec 2026)
+
+The 3D look moves onto Living Boston's engine (Three.js, hand-written shaders, AO, bloom, AgX, shadows; MIT,
+"Copyright (c) 2026 Living Boston contributors"). It runs as a second app at **/3d/** from the same Worker; `/` is unchanged.
+See `engine/README.md`.
+
+- **Layout.** `engine/` holds Living Boston's client (`web/`), the `shared/` files it needs, the bake (`tools/bake*`,
+  Python) and `cities/berlin`. Its Node server (SSE, better-sqlite3) is not used: it does not fit Workers.
+- **Live data without a server stream.** `Live` (engine/web/src/live/store.ts) now takes a `LiveSource`.
+  `engine/web/src/berlin/source.ts` polls our Worker (`/api/feeds/<id>`, `/api/weather`, `/api/clouds`) through
+  adapters in `engine/web/src/berlin/adapters/` (one file per feed, `defineAdapter` in `adapter.ts`) and emits the
+  engine's Delta snapshots, so its layers, cards, status line and clock work unchanged. First adapters:
+  `aircraft` (adsb-aircraft → aircraft/helicopter, dead-reckoned between the Worker's 180 s keyless polls) and
+  `weather` (Bright Sky observation first, Open-Meteo ICON grid as fallback → env `weather`: cloud layers, precip,
+  snow, wind, temperature). `/api/sources` and `/api/near` are answered in the browser (`berlin/api.ts`);
+  departures (`/api/predictions`) and playback (`/api/history/*`) are off: live only.
+- **Tiles** are static files at `/city/*.gz` (gzip as baked); `berlin/city-files.ts` inflates them in the browser
+  because Workers Static Assets serves `.gz` as `application/gzip` and answers a missing file with index.html (treated as 404).
+- **Build.** `npm run build` now ends with `npm run build:engine` = `typecheck:engine` → `vite build --config
+  engine/web/vite.config.ts` (base `/3d/`, into `dist/3d/`) → `node tools/fetch-city-tiles.mjs` (pinned release from
+  `engine/cities/berlin/tiles.json` → `data/city/` → `dist/city/`, plus `_headers` for /city/* and /3d/assets/*).
+  A failed download only warns; the classic app still deploys. `SKIP_CITY_TILES=1` skips it. The production build
+  command is unchanged. New devDependencies: three, @types/three, @fontsource-variable/instrument-sans, @fontsource/newsreader.
+- **Limits.** Bake 0cd3178db1: 9,856 files, 216 MB, largest 2.6 MB. Whole `dist/` with it: 10,433 files
+  (Workers Free plan: 20,000; 25 MiB per file). No routing change needed: /3d/* and /city/* are plain assets.
+- **Release.** `tools/pack-city-tiles.mjs` packs `data/city` reproducibly into `city-tiles.tar.gz` (212.8 MB) and pins
+  tag `city-tiles-0cd3178db1`, sha256 0dc72c8f…5f04. Creating the release from the agent session was refused
+  ("Creating, editing, or deleting releases is not permitted for this session type", HTTP 403), so the pinned URL 404s
+  until it exists (see Needs human below). The tarball is kept at `data/city-tiles-0cd3178db1.tar.gz`.
+- **Weekly bake.** `.github/workflows/bake-city.yml` bakes, packs, creates the prerelease and opens a PR that bumps the
+  pin. **workflow_dispatch only** until it has run once successfully; then uncomment its schedule. Needs repository
+  setting "Allow GitHub Actions to create and approve pull requests" for the PR step.
+- **Tested** with `wrangler dev` (:8795, assets from a scratch dist, /api proxied to production so no extra upstream
+  polling) and Playwright/SwiftShader: city loads in ~16–22 s in software, live aircraft at BER and in the air,
+  real overcast + snow from Open-Meteo while Bright Sky answered 5xx, no console errors, no failed requests.
+
+**Needs human (engine)**
+1. Publish the tiles once (agent sessions can't): `mkdir -p data/release && cp data/city-tiles-0cd3178db1.tar.gz data/release/city-tiles.tar.gz && gh release create city-tiles-0cd3178db1 data/release/city-tiles.tar.gz --prerelease --latest=false --title "City tiles 0cd3178db1 (3D engine bake, 2026-12-14)" --notes "Baked 3D city for /3d/. Not an app release."`
+   (the asset file must be named `city-tiles.tar.gz`, sha256 must match the pin; or run the "Bake 3D city tiles" workflow, which creates a new
+   version and a pin PR).
+2. pages.dev forwards every request through a Pages Function: a /3d/ visit loads hundreds of tiles, each one
+   invocation. Prefer the workers.dev URL or a custom domain for /3d/, or build with
+   `VITE_CITY_BASE=https://<worker host>/city/` (tiles send `Access-Control-Allow-Origin: *`).
+
+**Open:** radar drape (`/api/img` relay), departures, transit/bikes/rivers adapters, history playback, the fallback
+film (`/media/preview.mp4` does not exist for Berlin), and the bake has no GTFS lines (`bake.json` "gtfs": []).

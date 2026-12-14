@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14181d">
+<title>%CITY_TITLE%</title>
+<meta name="description" content="%CITY_DESC%">
+<link rel="canonical" href="%PUBLIC_URL%/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="%CITY_TITLE%">
+<meta property="og:title" content="%CITY_TITLE%">
+<meta property="og:description" content="%CITY_DESC%">
+<meta property="og:url" content="%PUBLIC_URL%/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="%CITY_TITLE%">
+<meta name="twitter:description" content="%CITY_DESC%">
+<script type="application/ld+json">%CITY_LD%</script>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+html,body{margin:0;height:100%;background:#14181d;color:#f2eee5}
+.boot{position:fixed;inset:0;z-index:9;display:grid;place-content:center;justify-items:center;text-align:center;background:radial-gradient(90% 70% at 50% 62%,#24303a 0,#171c22 55%,#12161a 100%);transition:opacity 1.300s}
+.boot.out{opacity:0;pointer-events:none}
+.boot svg{width:min(560px,84vw);height:auto;overflow:visible;fill:none;stroke:#e9c98c;stroke-width:1.300;stroke-linejoin:round;stroke-linecap:round}
+.boot svg .ghost{stroke:#f2eee51c}.boot svg .ink{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .9s ease-out}.boot svg .sea{stroke:#6fa3b866}
+.boot h1{font:500 clamp(34px,6vw,50px)/1 Newsreader,Georgia,serif;letter-spacing:-.015em;margin:26px 0 0}
+.boot p{font:14px/1.45 'Instrument Sans Variable',system-ui,sans-serif;color:#f2eee5a0;margin:10px 0 0;min-height:1.450em}
+.fall{position:fixed;inset:0;z-index:10;background:#14181d}.fall video,.fall img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.fall div{position:absolute;left:0;right:0;bottom:0;padding:120px 24px 36px;background:linear-gradient(#14181d00,#14181de6 62%);font:15px/1.5 'Instrument Sans Variable',system-ui,sans-serif}
+.fall h1{font:500 38px/1.05 Newsreader,Georgia,serif;margin:0 0 8px}.fall p{margin:0 0 14px;max-width:46ch;color:#f2eee5cc}.fall p a{color:#e9c98c}.fall button,.fall a.go{font:inherit;color:#1b1712;background:#e9c98c;border:0;border-radius:8px;padding:8px 16px;cursor:pointer;text-decoration:none}
+@media(prefers-reduced-motion:reduce){.boot svg .ink{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="city" aria-label="Live three-dimensional map of %CITY_NAME%"></canvas></div><div id="ui"></div>
+<div class="boot" role="status">
+%CITY_BOOT%
+<h1>%CITY_TITLE%</h1><p>Laying out the streets</p>
+</div>
+<noscript><div class="fall"><div><h1>%CITY_TITLE%</h1><p>%CITY_DESC% It needs JavaScript to run.</p>%CITY_BY%</div></div></noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

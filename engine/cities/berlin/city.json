@@ -1,0 +1,147 @@
+{
+  "v": 1,
+  "id": "berlin",
+  "name": "Berlin",
+  "title": "Living Berlin",
+  "region": "Berlin and Brandenburg",
+  "description": "A miniature Berlin built from open data, from Mitte to BER.",
+  "tz": "Europe/Berlin",
+  "center": {
+    "lat": 52.52,
+    "lon": 13.405
+  },
+  "bounds": {
+    "south": 52.3042,
+    "west": 13.0507,
+    "north": 52.7358,
+    "east": 13.7593
+  },
+  "air": {
+    "lat": 52.36,
+    "lon": 13.5,
+    "nm": 40
+  },
+  "airport": {
+    "icao": "EDDB",
+    "iata": "BER",
+    "name": "Berlin Brandenburg",
+    "lat": 52.3617,
+    "lon": 13.5023,
+    "groundM": 48,
+    "geoidM": 40,
+    "runways": [
+      [
+        "06L",
+        52.366724,
+        13.480928,
+        "24R",
+        52.378409,
+        13.530214
+      ],
+      [
+        "06R",
+        52.34544,
+        13.468435,
+        "24L",
+        52.358431,
+        13.523175
+      ]
+    ]
+  },
+  "view": {
+    "open": {
+      "x": -250,
+      "z": 40,
+      "dist": 2600,
+      "az": 75,
+      "tilt": 27
+    },
+    "openPhone": {
+      "x": -250,
+      "z": 40,
+      "dist": 3400,
+      "az": 75,
+      "tilt": 30
+    }
+  },
+  "places": [
+    [
+      "Mitte",
+      {
+        "x": -250,
+        "z": 40,
+        "dist": 2600,
+        "az": 75,
+        "tilt": 27
+      }
+    ],
+    [
+      "Potsdamer Platz",
+      {
+        "x": -1965,
+        "z": 1156,
+        "dist": 1500,
+        "az": 30,
+        "tilt": 30
+      }
+    ],
+    [
+      "BER airport",
+      {
+        "x": 6641,
+        "z": 17125,
+        "dist": 6000,
+        "az": 60,
+        "tilt": 35
+      }
+    ],
+    [
+      "Whole city",
+      {
+        "x": 0,
+        "z": 2000,
+        "dist": 45000,
+        "az": 0,
+        "tilt": 45
+      }
+    ]
+  ],
+  "text": {
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "units": "metric",
+  "labels": {
+    "water": [
+      [
+        "Spree",
+        -1200,
+        -700,
+        6
+      ],
+      [
+        "Havel",
+        -13893,
+        5560,
+        30
+      ],
+      [
+        "Wannsee",
+        -15926,
+        9452,
+        30
+      ],
+      [
+        "Müggelsee",
+        16265,
+        8896,
+        30
+      ],
+      [
+        "Tegeler See",
+        -9827,
+        -7228,
+        30
+      ]
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+# bake downloads and intermediates (1+ GB); the baked tiles go to ../data/city (TILES_DIR=../data), never here
+.geo/
+web/public/
+release/
+__pycache__/
+*.pyc
