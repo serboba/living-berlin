@@ -10,7 +10,7 @@
 // as binary attributes (no per-frame object arrays, no accessor calls). Trails are a TripsLayer whose data changes
 // only with a new snapshot; the per-frame head position comes from `currentTime` on the GPU.
 
-import type { Layer, PickingInfo } from '@deck.gl/core';
+import { COORDINATE_SYSTEM, type Layer, type PickingInfo } from '@deck.gl/core';
 import { PathLayer, ScatterplotLayer, TextLayer, type PathLayerProps } from '@deck.gl/layers';
 import { SimpleMeshLayer } from '@deck.gl/mesh-layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
@@ -30,7 +30,13 @@ type RGBA = [number, number, number, number];
 // ---------- constants ----------
 
 const POLL_MS = 5_000;
-const BLEND_S = 1.2; // position blend after a new snapshot
+// Each snapshot's correction is spread evenly over slightly more than one poll interval (as Living Boston does):
+// correcting within ~1 s and then cruising made every vehicle surge or brake every 5 s, which read as jitter.
+const BLEND_S = (POLL_MS / 1000) * 1.1;
+// Instance positions are float32: raw lon/lat would round latitude to ~0.4 m, so cars stepped and wobbled when zoomed
+// in. They are stored as offsets from this origin instead (~1 cm precision across the city).
+const ORIGIN: [number, number, number] = [13.4, 52.5, 0];
+const LOCAL = { coordinateSystem: COORDINATE_SYSTEM.LNGLAT_OFFSETS, coordinateOrigin: ORIGIN } as const;
 const TURN_S = 0.8; // heading blend
 const FADE_S = 0.6; // appear / disappear
 const TRAIL_S = 28; // trail length in seconds of travel
@@ -273,7 +279,9 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   let list: Veh[] = [];
   let trails: Trail[] = [];
   let baseT = 0; // trail timestamps are relative to this (float32 precision on the GPU)
-  let clockOffset = 0; // server seconds − client seconds
+  let clockOffset = 0; // server seconds − client seconds, as used for drawing
+  let clockTarget = 0; // best current estimate; clockOffset slews toward it so the clock never jumps
+  let clockAt = 0; // client ms of the last slew step
   const offsets: number[] = [];
 
   // typed attribute buffers, sized to `list`
@@ -379,7 +387,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         if (offsets.length && off < clockOffset - 2) offsets.length = 0;
         offsets.push(off);
         if (offsets.length > 6) offsets.shift();
-        clockOffset = Math.max(...offsets);
+        clockTarget = Math.max(...offsets);
+        // the first estimate and big corrections (clock fixes) are taken at once; sub-second refinements are slewed
+        // in frame(): a step of even 0.5 s moved every bus ~5 m at once, which read as jitter
+        if (!clockAt || Math.abs(clockTarget - clockOffset) > 2) clockOffset = clockTarget;
         ingest(d.vehicles as VehicleRow[], d.t0, d.t1, d.tracks, d.trackOff);
         stats.counts = d.counts ?? {};
       }
@@ -423,8 +434,14 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         vehicles.set(key, v);
       } else {
         // blend from where it is drawn now to the new estimate
+        // the new estimate where it will actually be drawn: on the track when there is one (the straight chord between
+        // the two snapshot points cuts corners, which made every snapshot nudge vehicles on curves)
         const f = Math.min(1.5, Math.max(0, (now - t0) / (t1 - t0)));
-        const nx = lon0 + f * (lon1 - lon0), ny = lat0 + f * (lat1 - lat0);
+        let nx = lon0 + f * (lon1 - lon0), ny = lat0 + f * (lat1 - lat0);
+        if (tracks && trackOff) {
+          const o = trackOff[ri], n = tracks[o + 2];
+          if (n >= 2) [nx, ny] = trackAt(tracks.subarray(o + 3, o + 3 + n * 3), tracks[o] + f * (tracks[o + 1] - tracks[o]));
+        }
         if (v.shown) {
           const dx = v.hx - nx, dy = v.hy - ny;
           // big jumps (detours, realtime corrections of minutes) are not worth sliding across the map
@@ -544,6 +561,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   // ---------- per-frame update ----------
 
   function frame(nowMs: number) {
+    const dtc = clockAt ? Math.min(0.25, Math.max(0, (nowMs - clockAt) / 1000)) : 0;
+    clockAt = nowMs;
+    const slew = 0.08 * dtc; // the drawing clock runs at most 8 % fast or slow while it catches up
+    clockOffset += Math.max(-slew, Math.min(slew, clockTarget - clockOffset));
     const now = nowMs / 1000 + clockOffset;
     const zoom = map?.getZoom() ?? 13;
     const lat = map?.getCenter().lat ?? 52.52;
@@ -553,7 +574,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
       const f = Math.min(1.5, Math.max(0, (now - v.t0) / (v.t1 - v.t0)));
-      const e = v.offT ? 1 - smooth((now - v.offT) / BLEND_S) : 0;
+      const e = v.offT ? 1 - clamp01((now - v.offT) / BLEND_S) : 0;
       const x = v.lon0 + f * (v.lon1 - v.lon0) + v.offLon * e;
       const y = v.lat0 + f * (v.lat1 - v.lat0) + v.offLat * e;
       const ang = v.angT ? v.angFrom + angDiff(v.angFrom, v.brg) * smooth((now - v.angT) / TURN_S) : v.brg;
@@ -588,7 +609,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       v.carPad = pad;
       // focus ring: around the whole vehicle (long trains too), 10–24 px
       if (focusModes) glowRadius[i] = Math.min(24, Math.max(10, (0.5 * v.len * kx) / mpp + 4)) * appear;
-      pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = s.z;
+      pos[i * 3] = v.x - ORIGIN[0]; pos[i * 3 + 1] = v.y - ORIGIN[1]; pos[i * 3 + 2] = s.z;
       v.pt = pt;
     }
     // cars
@@ -618,8 +639,8 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       carPlateMat[o + 6] = 0; carPlateMat[o + 7] = 0; carPlateMat[o + 8] = 0.25;
       carPlateMat[o + 9] = 0; carPlateMat[o + 10] = 0; carPlateMat[o + 11] = 0;
       const cx = (F[0] + R[0]) / 2, cy = (F[1] + R[1]) / 2;
-      carPos[c * 3] = cx; carPos[c * 3 + 1] = cy; carPos[c * 3 + 2] = z;
-      carPlatePos[c * 3] = cx; carPlatePos[c * 3 + 1] = cy; carPlatePos[c * 3 + 2] = 0.05;
+      carPos[c * 3] = cx - ORIGIN[0]; carPos[c * 3 + 1] = cy - ORIGIN[1]; carPos[c * 3 + 2] = z;
+      carPlatePos[c * 3] = cx - ORIGIN[0]; carPlatePos[c * 3 + 1] = cy - ORIGIN[1]; carPlatePos[c * 3 + 2] = 0.05;
     }
     return { now, zoom, mpp };
   }
@@ -903,10 +924,10 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
         getFillColor: { value: glowCol, size: 4, normalized: true }, getLineColor: { value: glowCol, size: 4, normalized: true } } } as any;
       const breathe = 1 + 0.12 * Math.sin(now * 2.4);
       out.push(new ScatterplotLayer({
-        id: 'transit-focus-aura', data: glow, radiusUnits: 'pixels', radiusScale: 1.45 * breathe,
+        id: 'transit-focus-aura', data: glow, ...LOCAL, radiusUnits: 'pixels', radiusScale: 1.45 * breathe,
         opacity: 0.16, parameters: ON_TOP,
       }), new ScatterplotLayer({
-        id: 'transit-focus-ring', data: glow, radiusUnits: 'pixels', radiusScale: breathe,
+        id: 'transit-focus-ring', data: glow, ...LOCAL, radiusUnits: 'pixels', radiusScale: breathe,
         filled: false, stroked: true,
         lineWidthUnits: 'pixels', getLineWidth: 1.6, opacity: 0.85, parameters: ON_TOP,
       }));
@@ -918,7 +939,7 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       getColor: { value: col.subarray(from * 4, to * 4), size: 4, normalized: true },
     } }) as any;
     out.push(new SimpleMeshLayer({
-      id: 'transit-halo', mesh: PLATE_MESH as any,
+      id: 'transit-halo', mesh: PLATE_MESH as any, ...LOCAL,
       data: cars(0, nCars, carPlateMat, carPlatePos, carPlate),
       material: false, pickable: true,
       parameters: focused ? ON_TOP : NO_DEPTH_WRITE,
@@ -927,11 +948,11 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     const kinds = [['cab', CAB_MESH, 0, nCabs], ['mid', MID_MESH, nCabs, nCars]] as const;
     // x-ray ghost: a faint copy drawn through buildings so vehicles never vanish completely at high pitch
     if (opts.ghost !== false && !focused) for (const [k, mesh, a, b] of kinds) if (b > a) out.push(new SimpleMeshLayer({
-      id: `transit-ghost-${k}`, mesh: mesh as any, data: cars(a, b, carMat, carPos, carGhost),
+      id: `transit-ghost-${k}`, mesh: mesh as any, ...LOCAL, data: cars(a, b, carMat, carPos, carGhost),
       material: false, parameters: XRAY,
     }));
     for (const [k, mesh, a, b] of kinds) if (b > a) out.push(new SimpleMeshLayer({
-      id: k === 'cab' ? 'transit-vehicles' : 'transit-vehicles-mid', mesh: mesh as any, data: cars(a, b, carMat, carPos, carBody),
+      id: k === 'cab' ? 'transit-vehicles' : 'transit-vehicles-mid', mesh: mesh as any, ...LOCAL, data: cars(a, b, carMat, carPos, carBody),
       material: false,
       pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90],
       ...(focused ? { parameters: XRAY } : {}),
