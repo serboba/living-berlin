@@ -39,7 +39,7 @@ const wall = defineAdapter<[WallData]>({
     const course: Entity = {
       id: 'wall:course', kind: 'place', source: 'wall', label: 'Berlin Wall, 1961–1989', lat: 52.5352, lon: 13.3903, t, basis: 'historical',
       props: {
-        kick: 'Where the Wall stood in 1989',
+        kick: 'Where the Wall stood in 1989', mark: { far: 60 },
         readings: rows([['Border wall', `${d.stats.wallKm} km`], ['Inner wall', `${d.stats.innerKm} km`], ['Border elsewhere', d.stats.borderKm ? `${d.stats.borderKm} km (rivers, mostly)` : null], ['Drawn', 'Glowing line, raised far above its real 3.6 m so it reads from the whole-city view'], ['Course', GEO]]),
         ...(d.about ? { wiki: wikiCard('Q5086', 'Berlin Wall', d.about.extract, d.about.url, null) } : {}),
       },
@@ -47,7 +47,7 @@ const wall = defineAdapter<[WallData]>({
     const mem = d.memorials.map((m): Entity => ({
       id: 'wall:' + m.id, kind: 'place', source: 'wall', label: m.nameEn ?? m.name, lat: m.lat, lon: m.lon, t, basis: 'historical',
       props: {
-        kick: MEMORIAL[m.kind] ?? 'Wall memorial', major: m.major,
+        kick: MEMORIAL[m.kind] ?? 'Wall memorial', major: m.major, ...(m.major ? { mark: { far: 9 } } : {}),
         readings: rows([['Name', m.nameEn && m.nameEn !== m.name ? m.name : null], ['Inscription', m.inscription], ['From the 1989 course', km(m.dist)], ['Opening hours', m.openingHours], ['Source', '© OpenStreetMap contributors (ODbL)']]),
         ...(m.extract ? { wiki: wikiCard(m.id, m.nameEn ?? m.name, m.extract, m.wiki, null) } : {}), ...(m.website ? { url: m.website } : {}),
       },

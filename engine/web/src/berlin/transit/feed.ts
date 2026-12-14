@@ -16,6 +16,8 @@ import { Path, type Fleet } from '../../live/fleet.ts';
 import { transitApi } from '../../../../../web/src/transit/client.ts';
 import { consistFor, consistLength, kindLabel, type Mode, type VehicleRow } from '../../../../../shared/transit.ts';
 import { MODE_BIT, stationName, type DeparturesResult } from '../../../../../shared/transit-search.ts';
+import { focus } from './focus.ts';
+import { delayColor } from './colors.ts';
 
 /** How often the worker is asked for positions (the classic layer uses the same). */
 export const POLL_MS = 5000;
@@ -36,7 +38,7 @@ function cars(mode: Mode, name: string): number {
   return Math.max(1, Math.min(6, Math.round(L / 20)));
 }
 
-interface RouteInfo { name: string; mode: Mode; color: string; line: string }
+export interface RouteInfo { name: string; mode: Mode; color: string; line: string }
 interface Snapshot {
   status: string; t0: number | null; t1: number | null; vehicles: VehicleRow[]; counts: Record<string, number>; withRealtime: number;
   tracks?: Float64Array; trackOff?: Int32Array; livePos?: Uint8Array;
@@ -65,6 +67,14 @@ class TransitFeed {
    *  trains are drawn car by car at their track's height (buses follow the ground by themselves, y = -1). */
   bind(fleet: Fleet, height: (x: number, z: number) => number) { this.fleet = fleet; this.height = height; }
   private height: (x: number, z: number) => number = () => 0;
+  /** The worker's route list (name, mode, line colour, line key), once the timetable is loaded. */
+  get routeList(): readonly RouteInfo[] | null { return this.routes; }
+  constructor() {
+    // "colour by delay" (an option, see focus.ts): repaint the vehicles now, not at the next snapshot
+    focus.onColorBy(() => { this.vehicles = this.vehicles.map((v) => ({ ...v, props: { ...v.props, color: this.paint(v.props.lineColor as string, v.props.delay as number | undefined, v.props.realtime === true) } })); this.seq++; });
+  }
+  /** A vehicle's drawn colour: its line colour, or its delay's colour when vehicles are coloured by delay. */
+  private paint(line: string, delay: number | undefined, rt: boolean) { return focus.colorBy() === 'delay' ? delayColor(rt ? delay ?? 0 : null) : line; }
 
   start() {
     if (this.started) return; this.started = true;
@@ -139,7 +149,7 @@ class TransitFeed {
         t: t0, expires: t0 + KEEP_MS,
         basis: isLive ? 'observed' : delay != null ? 'estimated' : 'scheduled',
         props: Object.fromEntries(Object.entries({
-          route: route ?? ro.line, line: ro.name, mode: ro.mode, modeName: kindLabel(ro.mode, ro.name), color: ro.color,
+          route: route ?? ro.line, line: ro.name, lineKey: ro.line, mode: ro.mode, modeName: kindLabel(ro.mode, ro.name), color: this.paint(ro.color, delay ?? undefined, isLive || delay != null), lineColor: ro.color, realtime: isLive || delay != null,
           to: det?.to, stop: det?.stop, status: det?.status, delay: delay ?? undefined, delayText: delayText(delay),
           position: isLive ? 'live GPS fix (BVG), carried forward on the timetable' : delay != null ? 'timetable with live delay' : 'timetable only',
           cars: cars(ro.mode, ro.name), trip: key,
@@ -195,7 +205,7 @@ class TransitFeed {
           if (!(st.modes[i] & want)) return;
           const ls = (lines.get(id) ?? []).sort((a, b) => order[a.mode] - order[b.mode] || a.name.localeCompare(b.name, 'de', { numeric: true }));
           out.push({ id: 'transit-station:' + id, kind: 'station', source: 'transit', label: st.name[i], lat: st.lat[i], lon: st.lon[i], t: now, basis: 'observed',
-            props: { stopId: 'vbb:' + id, kick: stationKick(st.modes[i]), names: ls.map((l) => l.name), colors: ls.map((l) => l.color), color: ls[0]?.color ?? '#3a3f45' } });
+            props: { stopId: 'vbb:' + id, station: id, modes: st.modes[i], kick: stationKick(st.modes[i]), names: ls.map((l) => l.name), colors: ls.map((l) => l.color), color: ls[0]?.color ?? '#3a3f45' } });
         });
         this.stations = out; this.stationSeq++;
       };
@@ -219,7 +229,7 @@ class TransitFeed {
     const now = Date.now() / 1000;
     return d.departures.map((x) => {
       const t = x.p ?? x.t, late = x.delay != null && x.delay >= 60;
-      return { route: x.line.name, color: x.line.color, headsign: `${x.line.name}  ${stationName(x.headsign)}`, t: t * 1000, minutes: Math.max(0, Math.floor((t - now) / 60)), basis: x.p != null ? 'predicted' : 'scheduled', status: x.canceled ? 'cancelled' : late ? delayText(x.delay) : undefined };
+      return { vehicleId: x.running ? 'transit:' + x.key : undefined, trip: x.key, running: x.running, route: x.line.name, color: x.line.color, headsign: `${x.line.name}  ${stationName(x.headsign)}`, t: t * 1000, minutes: Math.max(0, Math.floor((t - now) / 60)), basis: x.p != null ? 'predicted' : 'scheduled', status: x.canceled ? 'cancelled' : late ? delayText(x.delay) : undefined };
     });
   }
 }

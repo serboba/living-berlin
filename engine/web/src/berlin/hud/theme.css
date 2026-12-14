@@ -1,0 +1,149 @@
+/* Living Berlin's look on the engine: the classic app's design tokens (web/src/ui/hud.css, polish.css) in one place,
+   and overrides that restyle the engine's own top bar, cards, drawers, switches, chips and toasts so the engine reads
+   as Living Berlin, not Living Boston. Loaded after hud.css; everything is scoped to body.lbh (set by mountHud).
+   One family, Mona Sans (variable width + weight): expanded for the wordmark, condensed for numerals, tabular figures. */
+@import '@fontsource-variable/mona-sans/standard.css';
+
+body.lbh{
+  /* the classic tokens */
+  --lb-font:'Mona Sans Variable',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+  --lb-ink:#070b14;
+  --lb-glass:rgba(12,18,30,.74);
+  --lb-glass-2:rgba(255,255,255,.05);
+  --lb-line:rgba(255,255,255,.085);
+  --lb-line-2:rgba(255,255,255,.12);
+  --lb-text:#edf1f7;
+  --lb-soft:#c3ccda;
+  --lb-muted:#8d99ad;
+  --lb-faint:#626e83;
+  --lb-accent:#f4c13f;
+  --lb-accent-ink:#1b1403;
+  --lb-live:#5fe0b3;
+  --lb-stale:#ffb454;
+  --lb-error:#ff6f6f;
+  --lb-r-panel:16px;
+  --lb-r-ctl:10px;
+  --lb-shadow:0 1px 0 rgba(255,255,255,.07) inset,0 0 0 1px rgba(0,0,0,.25),0 22px 48px -18px rgba(0,0,0,.7),0 4px 12px -4px rgba(0,0,0,.35);
+  --lb-ease:cubic-bezier(.2,.8,.2,1);
+  --lb-noise:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* the engine's own variables, pointed at them */
+  --ink:var(--lb-text);--dim:var(--lb-soft);--faint:var(--lb-muted);--line:var(--lb-line);--bg:var(--lb-glass);
+  --acc:var(--lb-accent);--acc-ink:var(--lb-accent-ink);--ui:var(--lb-font);--serif:var(--lb-font);
+  /* this HUD's own */
+  --g-bg:var(--lb-glass);--g-line:var(--lb-line);--ok:var(--lb-live);--warn:var(--lb-stale);--bad:var(--lb-error);
+  background:var(--lb-ink);color:var(--lb-text);font-family:var(--lb-font);font-optical-sizing:auto;-webkit-font-smoothing:antialiased
+}
+/* the day's light tints the accent, as in the classic app (data-lb-mode on <html>, set by the HUD from the sun) */
+html[data-lb-mode=night] body.lbh{--lb-accent:#ffb547;--lb-glass:rgba(9,13,24,.76)}
+html[data-lb-mode=dusk] body.lbh{--lb-accent:#ffb86e;--lb-glass:rgba(14,15,30,.74)}
+html[data-lb-mode=golden] body.lbh{--lb-accent:#ffc760;--lb-glass:rgba(18,18,26,.7)}
+html[data-lb-mode=day] body.lbh{--lb-accent:#f4c13f;--lb-glass:rgba(16,24,38,.7)}
+
+/* ---------- glass: every panel, the classic way (gradient sheen, hairline, deep shadow, grain) ---------- */
+body.lbh .lbh-glass,body.lbh .rail,body.lbh .panel,body.lbh .drawer,body.lbh .tbar,body.lbh .card,body.lbh #tourbar,body.lbh #pastnote,body.lbh #xx-more-menu,body.lbh .xx-sheet,body.lbh .xx-timeline,body.lbh #xx-vpbar,body.lbh #xx-pick{
+  isolation:isolate;
+  background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,0) 42%),var(--lb-glass);
+  border:1px solid var(--lb-line);border-radius:var(--lb-r-panel);box-shadow:var(--lb-shadow);
+  -webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5)
+}
+body.lbh .lbh-glass::before,body.lbh .rail::before,body.lbh .panel::before,body.lbh .drawer::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background-image:var(--lb-noise);opacity:.05;mix-blend-mode:overlay}
+body.lbh .rail,body.lbh .lbh-modes{border-radius:14px}
+body.lbh :focus-visible{outline:2px solid var(--lb-accent);outline-offset:2px}
+body.lbh :where(button,input,select){font-family:inherit}
+body.lbh .lb-ic{display:block;stroke-width:1.6}
+
+/* ---------- typography: weights and tabular numerals ---------- */
+body.lbh{font-size:13px;line-height:1.4}
+body.lbh :where(time,.row dd,.pt,.lbh-n,.lbh-age,.lbh-mode-n,.lbh-clock,.lbh-wx-t,.feed time,.lbh-bd-t,.lbh-eta){font-variant-numeric:tabular-nums}
+.lb-wordmark{display:flex;align-items:baseline;gap:.28em;font-size:21px;line-height:1;letter-spacing:-.012em;white-space:nowrap;margin:0}
+.lb-wm-living{font-weight:330;font-stretch:108%;color:var(--lb-soft)}
+.lb-wm-berlin{font-weight:780;font-stretch:125%;color:var(--lb-text)}
+body.lbh .lbh-brand{padding:16px 18px 14px;width:316px}
+body.lbh .lbh-brand-row{margin-top:12px}
+body.lbh .lbh-clock{display:flex;align-items:baseline;line-height:.9;letter-spacing:0}
+body.lbh .lbh-hm{font:520 44px/.9 var(--lb-font);font-stretch:78%;letter-spacing:-.02em}
+body.lbh .lbh-s{font:480 22px/.9 var(--lb-font);font-stretch:78%;color:var(--lb-muted);min-width:3ch;letter-spacing:-.01em}
+body.lbh .lbh-date{color:var(--lb-soft);font-weight:550}
+body.lbh .lbh-wx{background:var(--lb-glass-2);border:1px solid var(--lb-line);border-radius:12px}
+body.lbh .lbh-wx-t{font:540 28px/1 var(--lb-font);font-stretch:80%}
+body.lbh .lbh-wx-c{font-weight:600;font-size:13px}
+body.lbh .lbh-live{font-size:11.5px;font-weight:600;color:var(--lb-accent);background:color-mix(in srgb,var(--lb-accent) 12%,transparent);border-color:color-mix(in srgb,var(--lb-accent) 30%,transparent)}
+body.lbh .lbh-live i{background:var(--lb-live);box-shadow:0 0 6px color-mix(in srgb,var(--lb-live) 70%,transparent)}
+body.lbh .lbh-by{margin-top:5px;font-size:11.5px;line-height:1.3;color:var(--lb-muted)}
+body.lbh .lbh-by a{color:var(--lb-soft);text-decoration:none}body.lbh .lbh-by a:hover{color:var(--lb-text);text-decoration:underline}
+body.lbh .panel h2,body.lbh .lbh-card-title{font:680 23px/1.1 var(--lb-font);font-stretch:92%;letter-spacing:-.012em}
+body.lbh .panel h2.obs{font-size:18px;font-weight:650;font-stretch:100%}
+body.lbh .kick{color:var(--lb-muted);font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
+body.lbh .dh h2{font:680 12.5px var(--lb-font);font-stretch:108%;letter-spacing:.01em;color:var(--lb-text)}
+body.lbh .dh button{color:var(--lb-accent);font-weight:600}
+body.lbh .row dt{color:var(--lb-muted)}body.lbh .row dd{color:var(--lb-text)}
+body.lbh .score{font:560 30px/1 var(--lb-font);font-stretch:76%;font-variant-numeric:tabular-nums}
+body.lbh .score em{font:550 13px var(--lb-font);font-stretch:100%}
+body.lbh .toast{font:650 19px var(--lb-font);letter-spacing:-.005em}
+body.lbh .caption{font:600 22px/1.3 var(--lb-font);font-style:normal}
+body.lbh .feedhead{font-weight:680;font-stretch:108%;color:var(--lb-soft)}
+body.lbh .feed time,body.lbh .feed em{color:var(--lb-muted)}
+body.lbh .feed button:hover span{color:var(--lb-accent)}
+body.lbh .status{color:var(--lb-soft)}body.lbh .status i{background:var(--lb-live)}body.lbh .status.warn i{background:var(--lb-stale)}body.lbh .status.off i{background:var(--lb-error)}
+body.lbh .prov b{color:var(--lb-live)}body.lbh .prov.soft b{color:var(--lb-stale)}body.lbh .prov em{color:var(--lb-error)}
+body.lbh .lb{font-family:var(--lb-font)}
+body.lbh .lb.city{font-weight:700;font-stretch:115%;letter-spacing:.01em}
+body.lbh .lb.town,body.lbh .lb.hood{font-weight:620;font-stretch:108%}
+body.lbh .lb.water,body.lbh .lb.isl{font-style:italic;font-weight:450}
+body.lbh .lb.sub,body.lbh .lb.st{font-weight:500}
+
+/* ---------- top bar: the classic rail buttons ---------- */
+body.lbh .rail{padding:5px;gap:2px}
+body.lbh .ib{width:36px;height:36px;border-radius:var(--lb-r-ctl);color:var(--lb-soft);transition:background .2s,color .2s}
+body.lbh .ib:hover{background:rgba(255,255,255,.07);color:var(--lb-text)}
+body.lbh .ib:active{transform:scale(.95)}
+body.lbh .ib.on{background:color-mix(in srgb,var(--lb-accent) 16%,transparent);color:var(--lb-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--lb-accent) 35%,transparent)}
+body.lbh .ib svg{width:20px;height:20px;stroke-width:1.7}
+
+/* ---------- drawers and cards ---------- */
+body.lbh .panel,body.lbh .drawer{padding:18px 18px 16px;scrollbar-color:rgba(255,255,255,.14) transparent}
+body.lbh .x{width:32px;height:32px;border-radius:9px;background:rgba(255,255,255,.05);color:var(--lb-muted)}
+body.lbh .x:hover{background:rgba(255,255,255,.1);color:var(--lb-text)}
+body.lbh .acts button,body.lbh .acts a{color:var(--lb-accent);font-weight:620}
+body.lbh .acts .pri,body.lbh .tbar .pri,body.lbh .card .pri{background:var(--lb-accent);color:var(--lb-accent-ink);border-radius:99px;padding:6px 15px;font-weight:650}
+body.lbh .acts .pri:hover,body.lbh .tbar .pri:hover{background:#fff}
+body.lbh input[type=search]{border-bottom-color:var(--lb-line-2)}body.lbh input[type=search]:focus{border-color:var(--lb-accent)}
+body.lbh input[type=range]{accent-color:var(--lb-accent)}
+
+/* ---------- chips ---------- */
+body.lbh .chips button,body.lbh .lbh-chip,body.lbh .lbh-fchip,body.lbh .xx-chips button{display:inline-flex;align-items:center;gap:4px;min-height:26px;padding:0 10px;border-radius:99px;font-size:11.5px;font-weight:580;color:var(--lb-soft);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);transition:background .2s,color .2s,border-color .2s}
+body.lbh .chips button:hover,body.lbh .lbh-fchip:hover,body.lbh .xx-chips button:hover{background:rgba(255,255,255,.08);color:var(--lb-text)}
+body.lbh .chips .on,body.lbh .lbh-fchip[aria-pressed=true]{color:var(--lb-accent-ink);background:var(--lb-accent);border-color:transparent}
+
+/* ---------- switches: the engine's checkbox toggles drawn as the classic switch ---------- */
+body.lbh .ly input{width:34px;height:20px;border-radius:99px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.12);transition:background .25s,border-color .25s,box-shadow .25s}
+body.lbh .ly input:after{left:2px;top:2px;width:14px;height:14px;background:#c9d1de;box-shadow:0 1px 3px rgba(0,0,0,.5);transition:transform .28s var(--lb-ease),background .25s}
+body.lbh .ly input:checked{background:color-mix(in srgb,var(--lb-accent) 72%,#000);border-color:var(--lb-accent);box-shadow:0 0 14px -2px color-mix(in srgb,var(--lb-accent) 60%,transparent)}
+body.lbh .ly input:checked:after{transform:translateX(14px);background:#fff}
+body.lbh .ly{color:var(--lb-muted)}body.lbh .ly:has(:checked){color:var(--lb-text)}
+body.lbh .lbh-switch{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.12)}
+body.lbh .lbh-switch[aria-checked=true]{background:color-mix(in srgb,var(--hue,var(--lb-accent)) 78%,#000);border-color:color-mix(in srgb,var(--hue,var(--lb-accent)) 70%,white);box-shadow:0 0 14px -2px color-mix(in srgb,var(--hue,var(--lb-accent)) 60%,transparent)}
+
+/* ---------- the welcome card, tour bar, timelines ---------- */
+body.lbh .card{padding:16px 18px 14px;font-size:13.5px}
+body.lbh #tourbar .tt{font-weight:650}
+
+/* ---------- phones: keep 44 px tap targets after the restyle ---------- */
+@media (pointer:coarse){
+  body.lbh .ib{width:44px;height:44px}
+  body.lbh .x{width:44px;height:44px}
+  body.lbh .chips button,body.lbh .lbh-fchip{min-height:44px;padding:0 14px;font-size:13px}
+  body.lbh .ly{min-height:44px}
+}
+@media (max-width:760px){
+  body.lbh .lbh-brand{width:auto}
+  body.lbh .lbh-brand{padding:8px 12px}
+  body.lbh .lbh-brand-row{margin-top:4px}
+  body.lbh .lbh-hm{font-size:24px}body.lbh .lbh-s{font-size:13px}
+  .lb-wordmark{font-size:17px}
+}
+@media (max-height:500px) and (orientation:landscape){
+  body.lbh .lbh-brand{width:236px;padding:8px 12px}body.lbh .lbh-brand-row{margin-top:4px}
+  body.lbh .lbh-hm{font-size:24px}body.lbh .lbh-s{font-size:13px}
+  .lb-wordmark{font-size:16px}
+}

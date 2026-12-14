@@ -4,3 +4,7 @@ node_modules/
 .env
 *.log
 .wrangler
+
+# Playwright e2e artefacts
+/tests/e2e/node_modules/
+/tests/e2e/test-results/

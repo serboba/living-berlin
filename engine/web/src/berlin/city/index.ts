@@ -20,6 +20,7 @@ import { Markets3D } from './markets3d.ts';
 import { Sectors3D } from './sectors3d.ts';
 import { berlinTours } from './tours.ts';
 import { Wall3D } from './wall3d.ts';
+import { installTransitMap } from '../transit/map.ts';
 
 /** Geoportal Berlin's aerial photographs of 1953 (WMS, dl-de/zero-2.0), loaded straight from gdi.berlin.de as 256 px tiles. */
 export const AERIAL_1953: PastMap = {
@@ -35,6 +36,8 @@ export class BerlinCity {
   constructor(private en: Engine, private live: Live, clock: Clock, private o: { app: App; world: World; fleet: Fleet; past: PastMaps; tours: Tours; labels: Labels }) {
     this.markets = new Markets3D(en, () => clock.lightTime()); this.wall = new Wall3D(en); this.sectors = new Sectors3D(en);
     this.addAerial();
+    // the transit network: coloured lines, badges, U/S stations, focus views (../transit/map.ts)
+    installTransitMap(en, live, o.fleet, o.world, o.app, o.labels);
     const take = (k: keyof typeof cityData) => {
       if (k === 'markets' && cityData.markets) { this.markets.setData(cityData.markets); this.labelMarkets(); }
       if (k === 'wall' && cityData.wall) { this.wall.setData(cityData.wall); if (cityData.wall.divided) this.sectors.setData(cityData.wall.divided); this.labelSectors(); }

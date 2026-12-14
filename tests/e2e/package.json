@@ -1,0 +1,11 @@
+{
+  "name": "living-berlin-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser e2e and visual checks (Playwright). Kept apart from the app's dependencies: npm run test:e2e:setup installs them.",
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "pngjs": "7.0.0",
+    "pixelmatch": "7.2.0"
+  }
+}

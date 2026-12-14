@@ -1,0 +1,57 @@
+# Typecheck, unit tests (vitest, incl. the geometry invariants) and the browser e2e / visual suite (Playwright on
+# software WebGL: GitHub's runners have no GPU, SwiftShader renders the same frames). On failure the screenshots,
+# visual diffs (expected / actual / diff PNGs) and Playwright traces are uploaded as an artifact.
+name: E2E
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tests/e2e/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests (vitest)
+        run: npm test
+
+      - name: Install the e2e tools (Playwright, Chromium)
+        run: |
+          npm ci --prefix tests/e2e
+          cd tests/e2e && npx playwright install --with-deps chromium
+      # OpenFreeMap's vector tiles are ~0.5 MB each, too big to commit: the test server caches the ones the suite
+      # uses in node_modules/.cache/lb-e2e/web. Keyed by the recorded TileJSON (it pins the tile set version).
+      - uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/lb-e2e/web
+          key: e2e-basemap-${{ hashFiles('tests/fixtures/web/tiles.openfreemap.org/planet') }}
+          restore-keys: e2e-basemap-
+      - name: Browser e2e and visual checks
+        run: npm run test:e2e
+        env:
+          E2E_SHOTS: ${{ github.workspace }}/tests/e2e/test-results/shots
+      - name: Upload screenshots, diffs and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            tests/e2e/test-results/
+            tests/e2e/playwright-report/
+          retention-days: 14

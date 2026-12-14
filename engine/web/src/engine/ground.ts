@@ -20,6 +20,7 @@ const FRAG = COMMON_FRAG + /* glsl */ `
 varying vec3 vW; varying float vAlong; varying float vMat; varying float vW8; varying float vInfo; varying float vAcross; varying vec2 vL;
 uniform vec3 uPal[41]; uniform float uMode; uniform vec2 uFarO; uniform float uMaskLo;
 float band(float x,float c,float w,float aa){return 1.-smoothstep(w,w+aa,abs(x-c));}
+float rng(float y,float a,float b,float aa){return smoothstep(a-aa,a+aa,y)*(1.-smoothstep(b-aa,b+aa,y));}
 void main(){
   int m=int(vMat+.5);
   ${'' /* far tiles give way, cell by cell, to loaded near tiles */}
@@ -36,6 +37,21 @@ void main(){
     alb*=.86+.26*rough; if(m==4&&px<2.) alb*=.97+.06*step(.5,fract(dot(vW.xz,vec2(.7,.7))*.1));
   } else if(m==0||m==11||m==12||m==15||m==16) alb*=.93+.13*rough;
   if(m==20){ alb*=.9+.14*step(.5,fract(vW.x*.35+vW.z*.2))*smoothstep(1.5,.2,px); }
+  ${'' /* grass: patches of fresher and drier growth at a few scales */}
+  if(veg&&m!=2){ float gn=noise(vW.xz*.0045+.3)*.5+noise(vW.xz*.023+.7)*.35+noise(vW.xz*.11)*.15; alb*=mix(vec3(.9,.94,.86),vec3(1.1,1.04,.82),smoothstep(.3,.75,gn)); alb*=mix(1.,.84+.32*h21(floor(vW.xz*7.)),smoothstep(.12,.04,px)); }
+  ${'' /* plazas: granite setts and slabs */}
+  if(m==17||m==40){ float pv=smoothstep(.35,.1,px); vec2 q=vW.xz/.62; vec2 ce=floor(q+vec2(.5*mod(floor(q.y),2.),0.)); vec2 f=fract(q+vec2(.5*mod(floor(q.y),2.),0.));
+    alb*=mix(1.,(.88+.22*h21(ce))*(1.-.3*(1.-smoothstep(.0,.05,min(min(f.x,1.-f.x),min(f.y,1.-f.y))))),pv); alb*=.93+.12*noise(vW.xz*.03); }
+  ${'' /* sidewalks along streets: granite curb, a band of slabs, small mosaic setts toward the houses */}
+  if(m==27&&vW8>0.){ float hw=vW8*.5, e=hw-abs(vAcross)*hw, pv=smoothstep(.3,.08,px);
+    vec3 mos=vec3(.36,.35,.33)*(.85+.3*h21(floor(vW.xz*16.))*smoothstep(.06,.02,px)), slab=vec3(.50,.49,.46);
+    float sl=min(fract(vAlong/1.25),1.-fract(vAlong/1.25))*1.25, sa=min(fract(e/.75),1.-fract(e/.75))*.75;
+    vec3 pav=mix(mos,slab*(.9+.18*h21(vec2(floor(vAlong/1.25),floor(e/.75))+.5))*(1.-.35*(1.-smoothstep(.0,.03+px*.5,min(sl,sa)))),rng(e,.55,1.55,px)*pv+(1.-pv)*.55);
+    alb=mix(alb,pav,.85); alb=mix(alb,vec3(.56,.55,.52),rng(e,1.55,1.85,px)*smoothstep(1.,.2,px)); }
+  ${'' /* asphalt: aggregate, wheel tracks, patches */}
+  if(m>=29&&m<=32||m==16){ float av=smoothstep(.1,.03,px); alb*=mix(1.,.86+.28*h21(floor(vW.xz*20.)),av); alb*=.92+.14*smoothstep(.45,.75,noise(vW.xz*.013+.21));
+    if(m>=30) alb*=1.-.06*smoothstep(.55,.8,noise(vec2(vAlong*.02,vAcross*3.)))*smoothstep(3.,.5,px); }
+
   if(m==7) alb*=.95+.1*rough;
   if(m>=28&&m<=34||m==39){
     road=1.; float ax=abs(vAcross), hw=vW8*.5, d=vAcross*hw, aa=px*.9; float n=floor(mod(vInfo,16.)+.5), one=step(15.5,mod(vInfo,32.));

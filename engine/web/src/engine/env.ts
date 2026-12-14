@@ -50,6 +50,15 @@ vec3 lit(vec3 alb, vec3 N, vec3 wp, float ao){
   vec3 moon=vec3(.10,.14,.24)*uMoon*max(dot(N,uMoonDir),0.);
   return alb*(uSunCol*ndl*sh+(amb+moon)*ao+uFlash*vec3(1.6,1.7,2.1));
 }
+// the sun's visibility at a point (shadow map and cloud shadow), taken once and shared by several surfaces of one fragment
+float sunVis(vec3 wp, vec3 N){ return dot(N,uSunDir)>0.?shadowAt(wp,N)*cloudShadow(wp):0.; }
+// as lit(), with the sun's visibility given; sky light comes from above, so the light bounced off sunlit streets warms walls from below
+vec3 litS(vec3 alb, vec3 N, float ao, float sv){
+  float ndl=max(dot(N,uSunDir),0.); vec3 amb=mix(uGndCol,uSkyCol,N.y*.5+.5);
+  vec3 bounce=uSunCol*max(uSunDir.y,0.)*.11*(1.-abs(N.y))*vec3(1.,.93,.84);
+  vec3 moon=vec3(.10,.14,.24)*uMoon*max(dot(N,uMoonDir),0.);
+  return alb*(uSunCol*ndl*sv+(amb+moon+bounce)*ao+uFlash*vec3(1.6,1.7,2.1));
+}
 vec3 fog(vec3 c, vec3 wp, vec3 cam){
   float d=distance(wp,cam), k=1./(1.+uFocusDist/7000.); float x=max(0.,d-uFocusDist*.8);
   float f=1.-exp(-x*uFogDen*(.25+.75*k)); f=max(f,uHaze*(1.-exp(-d/uFocusDist*1.1))*(.35+.65*k)); f*=mix(1.,exp(-max(wp.y,0.)*.0016),.6);

@@ -26,7 +26,7 @@ function entity(m: Market, i: number, d: MarketsData, now: number, t: number): E
   ];
   return {
     id: 'markets:' + m.id, kind: 'place', source: 'markets', label: m.name, lat: m.lat, lon: m.lon, t, basis: 'scheduled',
-    props: { kick: xmas ? 'Christmas market' : 'Weekly market', market: { kind: m.kind, open: s.status === 'open' }, readings: rows.filter(([, v]) => v).map(([name, value]) => ({ name, value })), ...(m.www ? { url: m.www } : {}) },
+    props: { kick: xmas ? 'Christmas market' : 'Weekly market', market: { kind: m.kind, open: s.status === 'open' }, ...(xmas ? { mark: { far: 24 } } : {}), readings: rows.filter(([, v]) => v).map(([name, value]) => ({ name, value })), ...(m.www ? { url: m.www } : {}) },
   };
 }
 

@@ -12,6 +12,8 @@ import { airSpeed, altitude, areaSqFt, boatSpeed, height, LOCALE, METRIC, speed,
 import { ago, dayKey, fDay, fTime, fWhen, h, safeUrl, svg } from './dom.ts';
 import type { Clock } from './clock.ts';
 import type { Pose } from '../engine/camera.ts';
+import { MODELS } from '../live/models.ts';
+import { FOLLOW_AIR_PITCH, followBearing, followPitch, frameVehicle, freeArea, distForMpp, type Inset } from '../../../../shared/follow-framing.ts';
 import { DisplayOptions } from './options.ts';
 import { CITY, ENGINE } from '../../../shared/city.ts';
 import { recordOf, type BuildingRecord, type RecordsMeta } from '../live/records.ts';
@@ -33,7 +35,19 @@ const OCC: Record<string, string> = { EMPTY: 'empty', MANY_SEATS_AVAILABLE: 'man
 const COMP = (d: number) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round((((d % 360) + 360) % 360) / 45) % 8];
 const get = (k: string, d: any) => { try { return JSON.parse(localStorage.getItem('lb.' + k) ?? 'null') ?? d; } catch { return d; } }, put = (k: string, v: any) => { try { localStorage.setItem('lb.' + k, JSON.stringify(v)); } catch { /* private mode */ } };
 
+/** Hooks for Living Berlin's HUD (berlin/hud/): drawers it draws itself, richer cards for transit vehicles and stations,
+ *  and a tidier City activity list. Each is optional; without the HUD the App behaves as before. */
+export interface HudHooks {
+  /** draw drawer `id` into `el` instead of the built-in one; true if it did */
+  drawer?: (id: string, el: HTMLElement) => boolean;
+  /** kick, title and rows for an entity's card (the App adds its buttons and provenance line); null for the default */
+  entity?: (e: Entity, underground: boolean) => { kick: string; title: Node; rows: (Node | null)[] } | null;
+  /** station departure boards are drawn by the HUD's card rows: skip the built-in "Departures" box */
+  ownsStations?: boolean;
+  feed?: <T extends { t: number; id: string; text: string; sub: string; w: number; act: () => void; c: string; icon: string }>(items: T[], now: number) => T[];
+}
 export class App {
+  hud: HudHooks = {};
   root = document.getElementById('ui')!; sel: Sel | null = null; private panel = h('aside', { class: 'panel', hidden: true, 'aria-label': 'Details' }); private drawer = h('section', { class: 'drawer', hidden: true }); private open = ''; private feedEl = h('ol', { class: 'feed' }); private clockEl = h('span', { class: 'clock' }); private dateEl = h('span', { class: 'date' }); private wxEl = h('span', { class: 'wx' }); private status = h('button', { class: 'status', title: 'Data sources', onclick: () => this.toggle('sources') }); private bar = h('div', { class: 'tbar' }); private toast = h('div', { class: 'toast', role: 'status' }); poi: Poi[] = []; streets: [string, number, number][] = []; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[] = []; ambient = false; private feedOpen: boolean = get('feed', innerWidth > 760 && innerHeight > 520); private panelT = 0; private lastPanel = ''; notify: boolean = get('notify', false); hood: string | null = null;
   constructor(private en: Engine, private live: Live, private fleet: Fleet, private world: World, private clock: Clock, private hooks: { radar: () => void; drawHood: (r: [number, number][] | null) => void; plain: (on: boolean) => void; overlays?: () => void; past?: PastMaps; future?: Future; tours?: Tours }) {
     this.opts = new DisplayOptions(en, this.panel);
@@ -59,7 +73,7 @@ export class App {
     const now = this.clock.now(), out: { t: number; id: string; text: string; sub: string; w: number; act: () => void; c: string; icon: string }[] = []; const list = this.clock.isLive ? [...this.live.obs.values()] : this.clock.pastObs;
     for (const o of list) if (!this.hood || (o.lat != null && this.inHood(o.lon!, o.lat))) out.push({ t: o.t, id: o.id, text: o.text, sub: o.certainty === 'observed' ? '' : o.certainty === 'correlation' ? 'Coincidence in the data' : 'Inferred', w: o.weight, act: () => this.select({ t: 'obs', id: o.id }, true), c: 'o-' + o.certainty, icon: o.kind });
     for (const e of this.live.events.values()) { if (e.t > now + 60e3) continue; if (e.severity < 1 && !(this.world.isLive(e, now) && (!e.end || !e.start || e.end - e.start < 5 * 3600e3) && ['sports', 'concert', 'theater', 'festival', 'fireworks', 'parade', 'market', 'satellite-pass'].includes(e.kind))) continue; if (e.basis === 'historical' || (e.start && e.start > now + 3 * 3600e3) || (e.end && e.end < now)) continue; if (now - Math.max(e.t, e.start ?? 0) > 36 * 3600e3 && e.severity < 2) continue; const l = layerOfEvent(e); if (!l || (!l.on && e.severity < 2)) continue; if (this.hood && (e.lat == null || !this.inHood(e.lon!, e.lat))) continue; out.push({ t: Math.min(now, Math.max(e.t, e.start && e.start <= now ? e.start : 0)), id: e.id, text: e.title, sub: e.place && !e.title.includes(e.place) ? e.place : '', w: 0.3 + e.severity * 0.18 + (this.world.isLive(e, now) ? 0.1 : 0), act: () => this.select({ t: 'event', id: e.id }, true), c: 'sev' + e.severity, icon: l.icon }); }
-    const seen = new Set<string>(); return out.sort((a, b) => b.w * 2.4 - (now - b.t) / 7.2e6 - (a.w * 2.4 - (now - a.t) / 7.2e6)).filter((x) => { const k = x.text.slice(0, 46); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 24).sort((a, b) => b.t - a.t);
+    const seen = new Set<string>(); return (this.hud.feed?.(out, now) ?? out).sort((a, b) => b.w * 2.4 - (now - b.t) / 7.2e6 - (a.w * 2.4 - (now - a.t) / 7.2e6)).filter((x) => { const k = x.text.slice(0, 46); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 24).sort((a, b) => b.t - a.t);
   }
   private feedKey = '';
   renderFeed() { if (this.feedEl.hidden) return; const items = this.feedItems(), now = this.clock.now(), key = items.map((i) => i.id + i.text).join('|') + this.hood; if (key !== this.feedKey) { const had = new Set([...this.feedEl.children].map((c) => (c as any).k)); this.feedKey = key; this.feedEl.replaceChildren(...items.map((i) => { const li = h('li', { class: i.c + (had.size && !had.has(i.id) ? ' new' : '') }, h('button', { onclick: i.act }, h('time', {}, ago(now - i.t)), h('span', {}, i.text, i.sub ? h('em', {}, i.sub) : null))); (li as any).k = i.id; (li as any).ts = i.t; return li; })); if (!items.length) this.feedEl.append(h('li', { class: 'quiet' }, 'Nothing notable right now.')); } else for (const li of this.feedEl.children) { const tm = li.querySelector('time'); if (tm) tm.textContent = ago(now - (li as any).ts); } }
@@ -83,7 +97,46 @@ export class App {
     }, 120); }
     this.refreshPanel(true);
   }
-  follow() { if (this.sel?.t !== 'entity') return; const id = this.sel.id; this.en.rig.startFollow(() => this.fleet.pos(id)); if (this.en.rig.goal.dist > 5200) this.en.rig.goal.dist = 1900; this.refreshPanel(true); }
+  /** Follow: ease into a view that shows the whole vehicle (the full train) at about a third of the free map width,
+   *  three-quarters from behind at a pleasant pitch, clear of the details card, from however close or far the camera was.
+   *  Vehicles without a track (a bus between fixes, a plane) are followed at their reported point. */
+  follow() {
+    if (this.sel?.t !== 'entity') return; const id = this.sel.id, rig = this.en.rig, t = this.fleet.tracks.get(id);
+    if (!t) { rig.startFollow(() => this.fleet.pos(id)); this.refreshPanel(true); return; }
+    const air = t.kind === 'aircraft' || t.kind === 'helicopter', W = this.en.canvas.clientWidth || innerWidth, H = this.en.canvas.clientHeight || innerHeight;
+    const pitch = air ? FOLLOW_AIR_PITCH : followPitch(90 - rig.pose.tilt), fr = frameVehicle({ lengthM: this.vehicleLength(t), viewW: W, viewH: H, inset: this.cardInset(), pitchDeg: pitch, air });
+    const D = (m: number) => distForMpp(m, H, rig.cam.fov);
+    let off = fr.offset, offT = 0;
+    rig.startFollow(() => this.followPoint(id), {
+      dist: D(fr.mpp), tilt: 90 - pitch, az: followBearing(rig.pose.az, t.hd), range: [D(fr.range[0]), D(fr.range[1])],
+      // where the card leaves room, re-measured a few times a second (it changes height as its rows update)
+      offset: () => { const n = performance.now(); if (n - offT > 250) { offT = n; off = freeArea(W, H, this.cardInset()).offset; } return off; },
+      heading: () => this.fleet.tracks.get(id)?.hd ?? null,
+    });
+    this.refreshPanel(true);
+  }
+  /** Length of a vehicle as the engine draws it at street scale: the whole consist for a train. */
+  private vehicleLength(t: Track): number {
+    const m = MODELS[t.model]; if (!m) return 15;
+    if (t.kind === 'vessel') return Math.max(8, Number(t.e.props.length) || 20);
+    if (!this.consisted(t)) return m.len;
+    const raw = Number(t.e.props.cars) || 1, cars = t.kind === 'subway' ? Math.max(1, raw) : t.kind === 'lightrail' ? Math.min(2, Math.max(1, raw)) : 6;
+    return cars * (m.len + 0.8) - 0.8;
+  }
+  private consisted(t: Track) { return !!t.path && !!this.fleet.rail[String(t.e.props.route)] && t.kind !== 'ferry' && t.kind !== 'silverline'; }
+  /** The middle of the vehicle: a train's position is its front car; the rest trail behind it along the track. */
+  private followPoint(id: string) {
+    const v = this.fleet.pos(id), t = this.fleet.tracks.get(id); if (!v || !t || !this.consisted(t)) return v;
+    const sc = this.fleet.scaleOf(t, this.en.mpp); if (sc > 3) return v;                         // zoomed out, the cars are centred on it
+    const m = MODELS[t.model], mid = t.s - t.sgn * ((this.vehicleLength(t) - m.len) / 2) * sc, o = { x: 0, y: 0, z: 0, tx: 0, tz: 0, u: 0 };
+    t.path!.at(mid, o); v.x = o.x; v.z = o.z; return v;
+  }
+  /** Px of the canvas the details card covers: on the right on a desktop, along the bottom on a phone. */
+  private cardInset(): Partial<Inset> {
+    if (this.panel.hidden) return {}; const c = this.en.canvas.getBoundingClientRect(), b = this.panel.getBoundingClientRect(); if (!b.width || !b.height) return {};
+    if (b.width > c.width * 0.6) return { bottom: Math.max(0, c.bottom - b.top + 8) };
+    return b.left > c.left + c.width / 2 ? { right: Math.max(0, c.right - b.left + 8) } : { left: Math.max(0, b.right - c.left + 8) };
+  }
   tick(now: number) { if (now - this.panelT > 900) { this.panelT = now; this.refreshPanel(false); } if (this.ambient && now > this.cineHold && now > this.cineNext) this.cinematic(now); }
   private row(k: string, v: any) { return v == null || v === '' ? null : h('div', { class: 'row' }, h('dt', {}, k), h('dd', {}, v)); }
   private refreshPanel(force: boolean) {
@@ -95,13 +148,14 @@ export class App {
   private prov(source: string, t: number, basis: string) { const now = this.clock.now(), a = now - t, hs = this.live.health.get(source); return h('p', { class: 'prov' + (basis !== 'observed' ? ' soft' : '') }, h('b', {}, BASIS[basis] ?? basis), a > -60e3 && a < 400 * 86400e3 ? ` · ${ago(a)} ago` : '', ` · ${this.srcName(source)}`, hs?.state === 'stale' || hs?.state === 'error' ? h('em', {}, ' · source not responding') : ''); }
   private names = new Map<string, string>(); private srcName(id: string) { return this.names.get(id) ?? id; } setNames(l: SourceRecord[]) { for (const r of l) this.names.set(r.id, r.name); }
   private entity(e: Entity): (Node | null)[] {
-    const p = e.props as any, air = e.kind === 'aircraft' || e.kind === 'helicopter', mv = MOVING.has(e.kind), rows: (Node | null)[] = []; let title = e.label, kick = layerOfEntity(e)?.name ?? e.kind; const tr = this.fleet.tracks.get(e.id);
+    const p = e.props as any, air = e.kind === 'aircraft' || e.kind === 'helicopter', mv = MOVING.has(e.kind), rows: (Node | null)[] = []; let title: string | Node = e.label, kick = layerOfEntity(e)?.name ?? e.kind; const tr = this.fleet.tracks.get(e.id);
     if (air) { kick = p.typeName ?? p.type ?? (e.kind === 'helicopter' ? 'Helicopter' : 'Aircraft'); rows.push(p.from || p.to ? this.row('Route', [p.from, p.to].filter(Boolean).join(' → ')) : null, this.row('Altitude', p.onGround ? 'On the ground' : e.alt != null ? `${altitude(e.alt)}${p.vr > 1.5 ? ', climbing' : p.vr < -1.5 ? ', descending' : ''}` : null), this.row('Speed', e.speed ? airSpeed(e.speed) : null), this.row('Heading', e.heading != null ? COMP(e.heading) : null), this.row('Callsign', p.callsign !== title ? p.callsign : null)); }
     else if (e.kind === 'vessel') { kick = p.class ? `${p.class[0].toUpperCase()}${p.class.slice(1)} vessel` : 'Vessel'; rows.push(this.row('Status', p.status), this.row('Destination', p.dest), this.row('Speed', e.speed != null ? boatSpeed(e.speed) : null), this.row('Length', p.length ? `${Math.round(p.length)} m` : null)); }
     else if (mv) { kick = p.modeName ?? ({ subway: 'Subway', lightrail: 'Trolley', commuter: 'Commuter rail', bus: 'Bus', silverline: 'Silver Line', ferry: 'Ferry', shuttle: 'Shuttle', amtrak: 'Amtrak' } as any)[e.kind]; title = ['Red', 'Orange', 'Blue'].includes(p.route) ? `${p.route} Line` : /^Green/.test(p.route) ? `Green Line ${p.route.slice(-1)}` : p.route === 'Mattapan' ? 'Mattapan trolley' : e.label; rows.push(this.row('Toward', p.to), this.row(STAT[p.status] ?? 'Stop', p.stop), this.row('Delay', p.delayText), this.row('Crowding', OCC[p.occupancy]), this.row('Car', p.vehicle), this.row('Train', p.train), this.row('Speed', e.speed ? speed(e.speed) : null), tr?.u === 1 ? this.row('Position', 'Underground') : null); }
     else if (e.kind === 'bikeshare') { kick = p.kick ?? TEXT.bikeshare ?? 'Bike share'; rows.push(this.row(p.unit ?? 'Bikes', `${p.bikes ?? 0}${p.ebikes ? `, ${p.ebikes} electric` : ''}`), this.row('Open docks', p.docks), this.row('Status', p.status)); }
     else if (e.kind === 'station') { kick = p.kick ?? 'Station'; rows.push(h('div', { class: 'lines' }, ...(p.names ?? p.lines ?? []).map((n: string, i: number) => h('span', { style: `--c:${/^#[0-9a-f]{3,8}$/i.test(p.colors?.[i] ?? '') ? p.colors[i] : '#777'}` }, n))), this.row('Accessible', p.accessible == null ? null : p.accessible ? 'Yes' : 'No')); }
     else { for (const r of (p.readings ?? []).slice(0, 10)) rows.push(this.row(r.name, `${r.value}${r.unit ? ' ' + r.unit : ''}`)); for (const [k, v] of Object.entries(p)) if (!['readings', 'color', 'image', 'url', 'layer', 'venue', 'colors', 'lines', 'names', 'modes', 'stopId', 'path', 'attribution', 'lat', 'lon', 'kick'].includes(k) && (typeof v === 'string' || typeof v === 'number') && rows.length < 10) rows.push(this.row(k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()), String(v))); if (e.kind === 'venue') kick = 'Venue'; if (typeof p.kick === 'string') kick = p.kick; }
+    const hc = this.hud.entity?.(e, tr?.u === 1); if (hc) { kick = hc.kick; title = hc.title; rows.splice(0, rows.length, ...hc.rows); }
     const img = safeUrl(p.image), url = safeUrl(p.url);
     return [h('p', { class: 'kick' }, kick), h('h2', {}, title), img ? h('figure', {}, h('img', { src: '/api/img?u=' + encodeURIComponent(img) + '&t=' + Math.floor(Date.now() / 60000), alt: e.label, loading: 'lazy' }), p.attribution ? h('figcaption', {}, p.attribution) : null) : null, h('dl', {}, ...rows.filter(Boolean) as Node[]), mv ? h('div', { class: 'acts' }, this.en.rig.follow ? h('button', { onclick: () => { this.en.rig.follow = null; this.refreshPanel(true); } }, 'Stop following') : h('button', { class: 'pri', onclick: () => this.follow() }, 'Follow'), h('button', { onclick: () => this.ride(), title: 'Follow from just behind, turning as it turns' }, this.riding === e.id ? 'Riding' : 'Ride along'), url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'More') : null) : h('div', { class: 'acts' }, h('button', { onclick: () => this.fly(e.lon, e.lat) }, 'Go there'), url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'More') : null), this.prov(e.source, e.t, e.basis), air ? h('p', { class: 'note' }, (METRIC ? 'Altitude is compressed in the scene above 250 m.' : 'Altitude is compressed in the scene above 800 ft.') + ' Routes are community schedules and can be wrong.') : null];
   }
@@ -167,13 +221,13 @@ export class App {
     const p = this.where(s); if (!p || s.t === 'obs') return; const box = h('div', { class: 'async' }); this.panel.append(box);
     if (s.t === 'building' && s.id && !s.rec) void recordOf(s.id).then((r) => { if (r && this.sel === s) { s.rec = r.rec; s.recMeta = r.meta; this.refreshPanel(false); if (r.rec.wk) void this.wiki(r.rec.wk, box, () => this.sel === s); } }); const e = s.t === 'entity' ? this.live.entities.get(s.id) : null;
     const wk = e?.props.wiki as WikiCard | undefined; if (wk?.id) void this.wiki([wk.id, wk.name ?? e!.label, wk.text ? 1 : 0, wk.picture ? 1 : 0], box, () => true, wk);
-    if (e?.kind === 'station' && e.props.stopId) { const draw = async () => { if (!box.isConnected) return; try { const l = await api.predictions(String(e.props.stopId)); if (l) { box.replaceChildren(h('h3', {}, 'Departures'), ...(l.length ? l.slice(0, 9).map((x) => h('div', { class: 'dep' }, h('i', { style: `--c:${/^#[0-9a-f]{3,8}$/i.test(x.color ?? '') ? x.color : '#888'}` }), h('span', {}, x.headsign ?? x.route), h('b', { class: x.basis === 'scheduled' ? 'sch' : '', title: x.basis === 'scheduled' ? 'Timetable only' : 'Predicted' }, x.status ? h('em', {}, x.status) : null, x.minutes == null ? '' : x.minutes <= 0 ? 'now' : x.minutes < 60 ? `${x.minutes} min` : fTime(x.t ?? Date.now() + x.minutes * 60000)))) : [h('p', { class: 'quiet' }, 'No departures predicted.')])); } } catch { /* shown on next refresh */ } setTimeout(draw, 30000); }; void draw(); return; }
+    if (e?.kind === 'station' && e.props.stopId && !(this.hud.ownsStations && e.source === 'transit')) { const draw = async () => { if (!box.isConnected) return; try { const l = await api.predictions(String(e.props.stopId)); if (l) { box.replaceChildren(h('h3', {}, 'Departures'), ...(l.length ? l.slice(0, 9).map((x) => h('div', { class: 'dep' }, h('i', { style: `--c:${/^#[0-9a-f]{3,8}$/i.test(x.color ?? '') ? x.color : '#888'}` }), h('span', {}, x.headsign ?? x.route), h('b', { class: x.basis === 'scheduled' ? 'sch' : '', title: x.basis === 'scheduled' ? 'Timetable only' : 'Predicted' }, x.status ? h('em', {}, x.status) : null, x.minutes == null ? '' : x.minutes <= 0 ? 'now' : x.minutes < 60 ? `${x.minutes} min` : fTime(x.t ?? Date.now() + x.minutes * 60000)))) : [h('p', { class: 'quiet' }, 'No departures predicted.')])); } } catch { /* shown on next refresh */ } setTimeout(draw, 30000); }; void draw(); return; }
     if (e && MOVING.has(e.kind)) return; const vk = e?.kind === 'venue' ? String(e.props.venue) : null, now = this.clock.now(), evs = [...this.live.events.values()].filter((x) => (vk ? x.props.venue === vk : false)).sort((a, b) => (a.start ?? a.t) - (b.start ?? b.t)).slice(0, 8); if (evs.length) box.append(h('h3', {}, 'On here'), ...evs.map((x) => h('button', { class: 'near', onclick: () => this.select({ t: 'event', id: x.id }) }, h('span', {}, x.title), h('em', {}, x.start ? (x.props.allDay ? fDay(x.start) : fWhen(x.start, now)) : ''))));
     if (!vk && this.clock.isLive) { try { const r = await api.near(toLat(p[1]), toLon(p[0]), 320), self = 'id' in s ? s.id : ''; const l = [...r.entities.filter((x: Entity) => !MOVING.has(x.kind) && x.id !== self && ['station', 'venue', 'camera', 'gauge', 'bikeshare', 'art'].includes(x.kind)).slice(0, 4), ...r.events.filter((x: CityEvent) => x.id !== self && !['311', 'permit', 'construction', 'crash'].includes(x.kind) && (!x.end || x.end > now)).slice(0, 5)]; if (l.length && box.isConnected) box.append(h('h3', {}, 'Nearby'), ...l.map((x: any) => h('button', { class: 'near', onclick: () => this.select({ t: x.title ? 'event' : 'entity', id: x.id }, true) }, h('span', {}, x.title ?? x.label), h('em', {}, `${x.d} m`)))); } catch { /* optional */ } }
   }
   fly(lon: number, lat: number, dist = 1500) { this.en.rig.flyTo({ x: toX(lon), z: toZ(lat), dist: Math.min(this.en.rig.goal.dist, dist) }); }
   // ------------------------------------------------------------ drawers
-  toggle(id: string) { if (this.open === id) this.close(); else { this.close(); this.open = id; this.drawer.hidden = false; this.drawer.className = 'drawer d-' + id; document.getElementById('b-' + id)?.classList.add('on'); ({ search: () => this.renderSearch(), layers: () => this.renderLayers(), places: () => this.renderPlaces(), time: () => this.renderTime(), sources: () => void this.renderSources(), settings: () => this.renderSettings(), about: () => this.renderAbout() } as any)[id]?.(); } }
+  toggle(id: string) { if (this.open === id) this.close(); else { this.close(); this.open = id; this.drawer.hidden = false; this.drawer.className = 'drawer d-' + id; document.getElementById('b-' + id)?.classList.add('on'); if (!this.hud.drawer?.(id, this.drawer)) ({ search: () => this.renderSearch(), layers: () => this.renderLayers(), places: () => this.renderPlaces(), time: () => this.renderTime(), sources: () => void this.renderSources(), settings: () => this.renderSettings(), about: () => this.renderAbout() } as any)[id]?.(); } }
   close() { this.open = ''; this.drawer.hidden = true; this.drawer.replaceChildren(); document.querySelectorAll('.ib.on').forEach((b) => b.classList.remove('on')); (document.activeElement as HTMLElement)?.blur?.(); }
   private renderLayers() { const gs = [...new Set(LAYERS.map((l) => l.group))]; const cnt = new Map<string, number>(); for (const e of this.live.entities.values()) { const l = layerOfEntity(e); if (l) cnt.set(l.id, (cnt.get(l.id) ?? 0) + 1); } for (const e of this.live.events.values()) { const l = layerOfEvent(e); if (l) cnt.set(l.id, (cnt.get(l.id) ?? 0) + 1); }
     this.drawer.replaceChildren(h('div', { class: 'dh' }, h('h2', {}, 'Layers'), h('button', { onclick: () => { const any = LAYERS.some((l) => l.on); for (const l of LAYERS) l.on = !any; this.layerChange(); this.renderLayers(); } }, LAYERS.some((l) => l.on) ? 'Clear' : 'All')), ...gs.map((g) => h('fieldset', {}, h('legend', {}, g), ...LAYERS.filter((l) => l.group === g).map((l) => { const c = cnt.get(l.id) ?? 0, dis = !c && !['traffic', 'clouds', 'radar'].includes(l.id); return h('label', { class: 'ly' + (dis ? ' none' : '') }, h('input', { type: 'checkbox', checked: l.on, onchange: (e: Event) => { l.on = (e.target as HTMLInputElement).checked; this.layerChange(); } }), l.overlay ? h('i', { class: 'sw', style: `--c:${l.color}` }) : svg(iconPath(l.icon), 17), h('span', {}, l.name, l.note ? h('em', {}, l.note) : null), h('b', {}, c ? c.toLocaleString() : '')); }))), h('fieldset', {}, h('legend', {}, 'View'), this.sw('Underground', !!this.fleet.xray, (v) => this.underground(v)), this.sw('Names', this.labelsOn(), (v) => this.setLabels(v)), this.sw('Trails', this.fleet.trails, (v) => (this.fleet.trails = v)), this.sw('Plain model', !!get('plain', false), (v) => { put('plain', v); this.hooks.plain(v); }))); }

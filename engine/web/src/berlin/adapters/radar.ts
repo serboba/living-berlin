@@ -1,7 +1,8 @@
 // Rain radar: DWD RADOLAN 5-minute precipitation via Bright Sky (our Worker's `brightsky-radar` connector, /api/radar)
 // → the env reading `radar` that the engine drapes over the city (main.ts radar(): `{ url, bounds }`, layer
 // "Precipitation radar"). The grid is resampled in the browser into north-up images over its lon/lat box
-// (feeds/radar.ts) and handed over as data URLs; `frames` (the last hour) are looped by feeds/radar-loop.ts.
+// (feeds/radar.ts) and handed over as data URLs; `frames` (the last hour, then up to 2 h of
+// forecast, each marked) are played by feeds/radar-loop.ts and scrubbed on the timeline (berlin/extras/timeline.ts).
 //
 // Bright Sky often answers 5xx. The Worker then keeps serving the last grid it got, marked stale. A radar picture is
 // only "now" for a few minutes, so once the newest observed frame is older than MAX_AGE the drape is cleared
@@ -13,6 +14,8 @@ import { decodeFrame, renderRGBA, sampler, toDataUrl, type RadarData, type Sampl
 const MAX_AGE = 25 * 60e3;
 /** How much history the loop plays. */
 const LOOP = 60 * 60e3;
+/** How much of the forecast (Bright Sky's nowcast) the timeline offers. */
+const AHEAD = 2 * 3600e3;
 
 let sm: Sampler | null = null, smKey = '';
 /** Rendered frames by content (a frame keeps its picture between polls). */
@@ -25,7 +28,7 @@ function picture(f: RadarData['frames'][number], d: RadarData) {
     const { rgba, maxMmH } = renderRGBA(decodeFrame(f.data, d.width * d.height), d, sm!);
     p = { url: toDataUrl(rgba, sm!.W, sm!.H), maxMmH };
     cache.set(k, p);
-    if (cache.size > 40) cache.delete(cache.keys().next().value!);
+    if (cache.size > 72) cache.delete(cache.keys().next().value!);
   }
   return p;
 }
@@ -47,12 +50,15 @@ export default defineAdapter<[RadarData]>({
     const geo = JSON.stringify([d.corners, d.width, d.height]);
     if (geo !== smKey) { sm = sampler(d); smKey = geo; cache.clear(); }
     const loop = past.filter((x) => Date.parse(x.t) >= newest - LOOP);
-    const frames = loop.map((x) => ({ t: Date.parse(x.t), ...picture(x, d) }));
+    const frames = loop.map((x) => ({ t: Date.parse(x.t), forecast: false, ...picture(x, d) }));
     const top = frames[frames.length - 1];
+    // Bright Sky's nowcast after the newest picture, for the timeline (berlin/extras/timeline.ts): marked as forecast
+    const ahead = d.frames.filter((x) => x.forecast && Date.parse(x.t) > newest && Date.parse(x.t) <= newest + AHEAD).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+    frames.push(...ahead.map((x) => ({ t: Date.parse(x.t), forecast: true, ...picture(x, d) })));
     return {
       env: [{
         key: 'radar', t: newest, basis: 'observed',
-        value: { url: top.url, bounds: sm!.bounds, t: newest, maxMmH: top.maxMmH, frames: frames.map(({ t, url }) => ({ t, url })), source: 'DWD RADOLAN via Bright Sky' },
+        value: { url: top.url, bounds: sm!.bounds, t: newest, maxMmH: top.maxMmH, frames: frames.map(({ t, url, forecast }) => ({ t, url, forecast })), source: 'DWD RADOLAN via Bright Sky' },
       }],
     };
   },
