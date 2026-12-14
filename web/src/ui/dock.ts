@@ -30,6 +30,18 @@ function shortAgo(ms: number | null, now: number): string {
 
 const fmt = (v: number | string) => (typeof v === 'number' ? v.toLocaleString('en-US') : v);
 
+/** A hue too light or too grey to tell an "on" switch from an "off" one (e.g. the Wall's #c7c9ce). */
+export function isDullHue(c: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(c.trim());
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const sat = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+  return sat < 0.25 || l > 0.82 || l < 0.18;
+}
+
 function layerCard(c: LayerController, onToggle: () => void) {
   const id = `lb-layer-${c.id.replace(/[^a-z0-9_-]/gi, '_')}`;
   const sw = h('button', { class: 'lb-switch', role: 'switch', type: 'button', 'aria-checked': String(c.visible), 'aria-labelledby': `${id}-name` }, h('i'));
@@ -58,7 +70,9 @@ function layerCard(c: LayerController, onToggle: () => void) {
     return { p, psw, row };
   });
   if (presets.length) card.append(h('div', { class: 'lb-presets' }, ...presets.map((x) => x.row)));
-  card.style.setProperty('--hue', hueOf(c));
+  const hue = hueOf(c);
+  card.style.setProperty('--hue', hue);
+  card.classList.toggle('is-dullhue', isDullHue(hue));
 
   sw.addEventListener('click', () => { c.setVisible(!c.visible); saveLayerPref(c.id, c.visible); onToggle(); });
   const setOpen = (open: boolean) => { card.classList.toggle('is-open', open); expand.setAttribute('aria-expanded', String(open)); };
@@ -184,7 +198,7 @@ export function createDock(controllers: LayerController[], opts: { onToggle: () 
 
   const foot = h('div', { class: 'lb-dock-foot' },
     h('button', { class: 'lb-textbtn', type: 'button', onclick: opts.onCredits }, icon('info'), 'Data & credits'),
-    h('button', { class: 'lb-textbtn lb-textbtn--quiet', type: 'button', onclick: opts.onShortcuts, 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)' }, icon('keyboard'), h('kbd', { text: '?' })),
+    h('button', { class: 'lb-textbtn lb-textbtn--quiet lb-dock-keys', type: 'button', onclick: opts.onShortcuts, 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)' }, icon('keyboard'), h('kbd', { text: '?' })),
   );
   const el = h('nav', { class: 'lb-dock lb-glass', 'aria-label': 'Map layers' },
     h('div', { class: 'lb-dock-bar' }, handle, closeBtn), h('div', { class: 'lb-dock-inner', id: 'lb-dock-inner' }, chipRow, scroller, foot));

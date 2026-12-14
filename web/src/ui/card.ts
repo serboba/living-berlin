@@ -13,7 +13,7 @@ function setValue(dd: Element, v: string): void {
   if (a?.getAttribute('href') === url) return;
   let label = url;
   try { const u = new URL(url); label = decodeURIComponent(u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : '')); } catch { /* keep raw */ }
-  if (label.length > 34) label = label.slice(0, 33) + '…';
+  // the full label; CSS ellipsizes it on one line (a JS "…" wrapped onto a line of its own)
   dd.replaceChildren(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'lb-card-link', title: url, text: label }));
 }
 /** Provenance chip labels (see Selection.basis). */
@@ -35,7 +35,13 @@ function provText(sel: Selection): string {
   return t != null && Number.isFinite(t) && t > 0 && t < Date.now() + 60_000 ? `${b.label} · ${age(t)}` : b.label;
 }
 
-const fieldNodes = (rows: [string, string][]) => rows.flatMap(([k, v]) => { const dd = h('dd'); setValue(dd, v); return [h('dt', { text: k }), dd]; });
+/** Long prose ("About" paragraphs) reads left-aligned; short values stay right-aligned in the table. */
+const LONG = 90;
+function setField(dd: Element, v: string): void {
+  setValue(dd, v);
+  dd.classList.toggle('is-long', v.length > LONG && !/^https?:\/\//i.test(v.trim()));
+}
+const fieldNodes = (rows: [string, string][]) => rows.flatMap(([k, v]) => { const dd = h('dd'); setField(dd, v); return [h('dt', { text: k }), dd]; });
 
 export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) => void }) {
   const kind = h('span', { class: 'lb-card-kind' });
@@ -76,6 +82,7 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       b.classList.toggle('is-on', !!a.pressed);
     });
   };
+  const foot = h('footer', { class: 'lb-card-foot' }, actions, followBtn);
   const el = h('aside', { class: 'lb-card lb-glass', role: 'region', 'aria-labelledby': 'lb-card-title', hidden: true },
     h('div', { class: 'lb-card-accent' }),
     photo,
@@ -83,8 +90,14 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
     fields,
     prov,
     gone,
-    h('footer', { class: 'lb-card-foot' }, actions, followBtn),
+    foot,
   );
+  /** Hide the footer band when it has no buttons. */
+  const syncFoot = () => {
+    const empty = followBtn.hidden && actions.children.length === 0;
+    foot.hidden = empty;
+    el.classList.toggle('is-nofoot', empty);
+  };
 
   let sel: Selection | null = null;
   let following = false;
@@ -121,6 +134,7 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       followBtn.disabled = false;
       // stations, museums, markets… don't move: no Follow button (it also crowded the footer actions)
       followBtn.hidden = !(next.followable ?? next.kind === 'vehicle');
+      syncFoot();
       el.hidden = false;
       if (swapping) { el.classList.remove('is-swap'); void el.offsetWidth; el.classList.add('is-swap'); }
       requestAnimationFrame(() => el.classList.add('is-in'));
@@ -141,12 +155,13 @@ export function createCard(opts: { onClose: () => void; onFollow: (on: boolean) 
       subtitle.hidden = !sub;
       const rows = sel.fields;
       if (fields.children.length === rows.length * 2) {
-        rows.forEach(([k, v], i) => { setText(fields.children[i * 2], k); setValue(fields.children[i * 2 + 1], v); });
+        rows.forEach(([k, v], i) => { setText(fields.children[i * 2], k); setField(fields.children[i * 2 + 1], v); });
       } else {
         fields.replaceChildren(...fieldNodes(rows));
       }
       syncProv(sel);
       syncActions(sel, false);
+      syncFoot();
     },
     markGone() {
       gone.hidden = false;

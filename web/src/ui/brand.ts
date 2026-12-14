@@ -25,22 +25,40 @@ export function createBrand(weather: WeatherSource | null) {
     chip,
     h('p', { class: 'lb-byline' }, 'by ',
       h('a', { href: 'https://www.linkedin.com/in/servet-bora-bayraktar/', target: '_blank', rel: 'noopener', text: 'Servet Bora Bayraktar' }),
-      ' · ', h('a', { href: 'https://world.pja.fyi', target: '_blank', rel: 'noopener', text: 'Living World' })),
+      h('span', { class: 'lb-byline-extra' }, ' · ', h('a', { href: 'https://world.pja.fyi', target: '_blank', rel: 'noopener', text: 'Living World' }))),
   );
 
   let lastIcon = '';
+  let heard = false; // the feed has answered (or failed) at least once
+  const STALE_MS = 3 * 3600_000;
   const renderWeather = () => {
     const w = weather?.get() ?? null;
-    chip.hidden = !w;
-    if (!w) return;
+    const st = weather?.status?.() ?? null;
+    // No data yet: hide while the first request runs; once the feed has answered without data, say so (the tour
+    // points at this chip, so it must not silently vanish).
+    if (!w) {
+      chip.hidden = !weather || !heard;
+      chip.classList.add('is-down');
+      chip.classList.remove('is-stale');
+      if (lastIcon !== 'cloud') { wIcon.replaceChildren(icon('cloud', 'lb-ic lb-ic--wx')); lastIcon = 'cloud'; }
+      setText(wTemp, '–°');
+      setText(wCond, 'Weather unavailable');
+      setText(wWind, 'The weather feed isn’t answering');
+      chip.title = st?.error ? `Weather feed: ${st.error}` : 'The weather feed isn’t answering right now';
+      return;
+    }
+    chip.hidden = false;
+    chip.classList.remove('is-down');
+    const old = st ? (st.error != null || st.stale) && (st.updated == null || Date.now() - st.updated > STALE_MS) : false;
+    chip.classList.toggle('is-stale', old);
     const name = weatherIcon(w.icon, w.condition);
     if (name !== lastIcon) { wIcon.replaceChildren(icon(name, 'lb-ic lb-ic--wx')); lastIcon = name; }
     setText(wTemp, w.temperature == null ? '–°' : `${Math.round(w.temperature)}°`);
-    setText(wCond, weatherLabel(w.icon, w.condition));
+    setText(wCond, old ? `${weatherLabel(w.icon, w.condition)} · stale` : weatherLabel(w.icon, w.condition));
     setText(wWind, w.windSpeed == null ? '' : `Wind ${Math.round(w.windSpeed)} km/h ${compassPoint(w.windDirection)}`.trim());
     chip.title = [w.station && `Station ${w.station}`, w.cloudCover != null && `Cloud cover ${Math.round(w.cloudCover)}%`, w.precipitation ? `Precipitation ${w.precipitation} mm` : null].filter(Boolean).join(' · ');
   };
-  weather?.onChange(renderWeather);
+  weather?.onChange(() => { heard = true; renderWeather(); });
   renderWeather();
 
   const tick = (now: Date) => {

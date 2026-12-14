@@ -171,3 +171,7 @@ button.lb-dep-row:hover, button.lb-dep-row:focus-visible { background: rgba(255,
   .lb-search { position: absolute; left: var(--sl, 8px); top: 8px; bottom: auto; width: min(380px, 46vw); max-height: calc(100% - 16px); height: auto; border-radius: var(--lb-r-panel); }
 }
 @keyframes lb-sheet-up { from { transform: translateY(40px); opacity: 0; } }
+
+/* a new query is running: the old results stay visible but dimmed and untappable until the answer arrives */
+.lb-search-body.is-pending .lb-sr-sec, .lb-search-body.is-pending .lb-sr-hint, .lb-search-body.is-pending .lb-sr-empty { opacity: 0.4; pointer-events: none; transition: opacity 0.15s 0.12s; }
+.lb-search:has(.lb-search-body.is-pending) .lb-search-mag { animation: lb-blink 0.9s ease-in-out infinite; color: var(--lb-accent); }

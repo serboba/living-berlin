@@ -106,6 +106,8 @@ html.lb-root #map { position: absolute; inset: 0; }
 .lb-wx-text { display: flex; flex-direction: column; min-width: 0; }
 .lb-wx-cond { font-weight: 600; font-size: 13px; }
 .lb-wx-wind { color: var(--lb-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-wx.is-down .lb-wx-temp, .lb-wx.is-down .lb-ic--wx { color: var(--lb-faint); }
+.lb-wx.is-down .lb-wx-cond, .lb-wx.is-stale .lb-wx-cond { color: var(--lb-stale); }
 
 /* ---------- stats ---------- */
 .lb-stats { display: flex; align-items: stretch; padding: 4px; border-radius: 14px; }
@@ -242,6 +244,8 @@ html.lb-root #map { position: absolute; inset: 0; }
 }
 .lb-switch[aria-checked='true'] { background: color-mix(in srgb, var(--hue) 78%, #000); border-color: color-mix(in srgb, var(--hue) 70%, white); box-shadow: 0 0 14px -2px color-mix(in srgb, var(--hue) 60%, transparent); }
 .lb-switch[aria-checked='true'] i { transform: translateX(14px); background: #fff; }
+/* Light or grey layer hues (e.g. the Wall's #c7c9ce) make a dull track: use the accent instead, so "on" always reads. */
+.lb-layer.is-dullhue > .lb-layer-head .lb-switch[aria-checked='true'] { background: color-mix(in srgb, var(--lb-accent) 72%, #000); border-color: var(--lb-accent); box-shadow: 0 0 14px -2px color-mix(in srgb, var(--lb-accent) 60%, transparent); }
 
 /* status */
 .lb-dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: var(--lb-faint); flex: none; }
@@ -258,9 +262,9 @@ html.lb-root #map { position: absolute; inset: 0; }
 
 /* legend */
 .lb-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-top: 6px !important; padding-top: 6px !important; border-top: 1px dashed rgba(255, 255, 255, 0.08); }
-.lb-legend li { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--lb-soft); min-width: 0; padding: 2px 0; }
-.lb-swatch { width: 9px; height: 9px; border-radius: 3px; flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset; }
-.lb-legend-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-legend li { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; color: var(--lb-soft); min-width: 0; padding: 2px 0; }
+.lb-swatch { width: 9px; height: 9px; border-radius: 3px; flex: none; margin-top: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset; }
+.lb-legend-label { flex: 1; min-width: 0; overflow-wrap: break-word; line-height: 1.3; } /* wraps: the legend only shows in an open card */
 .lb-legend-count { color: var(--lb-faint); font-variant-numeric: tabular-nums; font-size: 11px; }
 
 /* small text buttons */
@@ -400,7 +404,7 @@ kbd, .lb-hud kbd {
 .lb-card {
   --accent-sel: var(--lb-accent);
   overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
-  max-height: 100%; padding: 0 0 14px;
+  max-height: 100%; padding: 0;
   opacity: 0; transform: translateX(18px) scale(0.985); transform-origin: top right;
   transition: opacity 0.24s var(--lb-ease), transform 0.32s var(--lb-ease);
 }
@@ -428,11 +432,18 @@ kbd, .lb-hud kbd {
 .lb-card-fields dt, .lb-card-fields dd { padding: 7px 0; border-top: 1px solid var(--lb-line); font-size: 12.5px; }
 .lb-card-fields dt { color: var(--lb-muted); padding-right: 16px; }
 .lb-card-fields dd { text-align: right; font-weight: 560; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lb-card-fields dd:has(> .lb-card-link) { min-width: 0; overflow: hidden; }
+.lb-card-link { display: inline-block; max-width: 100%; vertical-align: bottom; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-card-fields dd.is-long { text-align: left; font-weight: 480; line-height: 1.45; color: var(--lb-soft); overflow-wrap: break-word; }
 .lb-card-link { color: var(--lb-accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--lb-accent) 40%, transparent); text-underline-offset: 2px; -webkit-user-select: text; user-select: text; }
 .lb-card-gone { margin: 10px 18px 0 !important; font-size: 12px; color: var(--lb-stale); }
-.lb-card-foot { display: flex; gap: 8px; padding: 12px 18px 0; }
-/* When the card scrolls (long trip lists), Follow stays reachable at the bottom. */
-.lb-card-foot { position: sticky; bottom: 0; z-index: 1; padding-top: 14px; background: linear-gradient(180deg, transparent, #0b101c 45%); }
+.lb-card-foot { display: flex; gap: 8px; padding: 14px 18px 14px; }
+/* When the card scrolls (long trip lists), Follow stays reachable at the bottom. The footer carries the card's bottom
+   padding (and the safe area on phones) and is opaque from its buttons down, so rows never show beneath it. */
+.lb-card-foot { position: sticky; bottom: 0; z-index: 1; --foot-pb: 14px; padding-bottom: var(--foot-pb); background: linear-gradient(180deg, transparent, #0b101c 14px); }
+.lb-card-foot[hidden] { display: none; }
+/* no buttons: no footer band, the card keeps its bottom padding */
+.lb-card.is-nofoot { padding-bottom: 14px; }
 .lb-btn {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border-radius: 10px; cursor: pointer;
   font-weight: 620; font-size: 13px; border: 1px solid transparent; transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s;
@@ -516,7 +527,9 @@ kbd, .lb-hud kbd {
   background: rgba(10, 15, 26, 0.66) !important; border: 1px solid var(--lb-line); border-radius: 9px !important;
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
 }
-.lb-root .maplibregl-ctrl-attrib a { color: var(--lb-soft); }
+.lb-root .maplibregl-ctrl-attrib, .lb-root .maplibregl-ctrl-attrib.maplibregl-compact,
+.lb-root .maplibregl-ctrl-attrib-inner, .lb-root .maplibregl-ctrl-attrib-inner * { color: var(--lb-soft); }
+.lb-root .maplibregl-ctrl-attrib a, .lb-root .maplibregl-ctrl-attrib a:hover { color: var(--lb-text); }
 .lb-root .maplibregl-ctrl-attrib.maplibregl-compact { min-height: 24px; padding: 2px 26px 2px 8px; }
 .lb-root .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { padding: 0; width: 26px; }
 .lb-root .maplibregl-ctrl-attrib-button { background-color: transparent; filter: invert(0.85); width: 24px; height: 24px; }
@@ -627,12 +640,13 @@ kbd, .lb-hud kbd {
 
   /* card → bottom sheet over the rail */
   .lb-zone--right { top: auto; bottom: 0; left: 0; right: 0; width: auto; z-index: 30; }
-  .lb-card { border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(40px); padding-bottom: calc(16px + env(safe-area-inset-bottom)); max-height: 38vh; max-height: 38dvh; overflow: auto; overscroll-behavior: contain; } /* compact sheet: the tapped vehicle stays visible above it; details scroll inside */
+  .lb-card { border-radius: 20px 20px 0 0; border-bottom: 0; transform: translateY(40px); padding-bottom: 0; max-height: 38vh; max-height: 38dvh; overflow: auto; overscroll-behavior: contain; } /* compact sheet: the tapped vehicle stays visible above it; details scroll inside */
   .lb-card-head { padding-top: 12px; }
   .lb-card-title { font-size: 19px; }
   .lb-card-fields { margin-top: 4px; }
   .lb-card-fields dt, .lb-card-fields dd { padding: 5px 0; font-size: 12px; }
-  .lb-card-foot { padding-top: 8px; }
+  .lb-card-foot { padding-top: 8px; --foot-pb: calc(14px + env(safe-area-inset-bottom)); }
+  .lb-card.is-nofoot { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   .lb-card.is-in { transform: none; }
 
   /* the radar timeline (only while it rains) sits left of the rail */
@@ -672,12 +686,17 @@ kbd, .lb-hud kbd {
   .lb-ic--wx { width: 20px; height: 20px; }
   .lb-wx-temp { font-size: 19px; }
 
+  .lb-byline { grid-column: 1 / -1; margin-top: 3px; font-size: 10.5px; white-space: nowrap; }
+  .lb-byline-extra { display: none; }
   .lb-dock { position: relative; left: auto; right: auto; bottom: auto; max-height: none; border-radius: 14px; border-bottom: 1px solid var(--lb-line); padding-bottom: 0; z-index: auto; }
   .lb-dock-handle { padding: 10px 12px; }
   .lb-dock-handle::before { display: none; }
   .lb-dock-handle .lb-ic--chev { transform: rotate(180deg); }
   .lb-dock.is-collapsed .lb-dock-handle .lb-ic--chev { transform: none; }
-  .lb-chips { padding: 2px 8px 8px; }
+  .lb-chips { padding: 2px 8px 6px; }
+  .lb-dock-handle { padding: 7px 12px; }
+  .lb-dock-foot { padding: 0 8px 2px 6px; }
+  .lb-sec-bar { padding: 3px 6px 2px 4px; }
 
   .lb-zone--top { top: 8px; left: var(--mid-l); right: var(--mid-r); transform: none; display: flex; justify-content: center; }
   .lb-stats { overflow-x: auto; scrollbar-width: none; padding: 2px; border-radius: 12px; max-width: 100%; }
@@ -689,8 +708,9 @@ kbd, .lb-hud kbd {
 
   .lb-zone--top { gap: 6px; flex-direction: row; align-items: flex-start; }
   .lb-pill { height: 40px; }
-  .lb-zone--rail { top: 50%; right: var(--sr); transform: translateY(-50%); }
-  .lb-rail { padding: 3px; border-radius: 16px; gap: 0; }
+  .lb-zone--rail { top: 50%; right: var(--sr); transform: translateY(-50%); max-height: calc(100% - 16px); display: flex; }
+  .lb-rail { padding: 3px; border-radius: 16px; gap: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .lb-rail::-webkit-scrollbar { display: none; }
   .lb-rail-group { gap: 0; }
   .lb-rail-btn { min-height: 44px; font-size: 9px; gap: 1px; border-radius: 12px; }
   .lb-rail-ic { width: 20px; height: 20px; }
@@ -703,20 +723,48 @@ kbd, .lb-hud kbd {
   .lb-tl-title, .lb-tl-scale { display: none; }
 
   .lb-zone--right { top: 8px; bottom: var(--sb); right: var(--mid-r); left: auto; width: min(320px, calc(100vw - var(--colw) - 90px)); z-index: 4; }
-  .lb-card { border-radius: var(--lb-r-panel); border-bottom: 1px solid var(--lb-line); padding-bottom: 12px; max-height: 100%; transform: translateX(18px) scale(0.985); }
+  .lb-card { border-radius: var(--lb-r-panel); border-bottom: 1px solid var(--lb-line); padding-bottom: 0; max-height: 100%; transform: translateX(18px) scale(0.985); }
+  .lb-card-foot { --foot-pb: 12px; }
+  .lb-card.is-nofoot { padding-bottom: 12px; }
   .lb-card.is-in { transform: none; }
 
   .lb-credits, .lb-shortcuts { left: var(--sl); right: auto; top: 8px; bottom: auto; width: min(380px, calc(100vw - 16px)); translate: none; max-height: calc(100% - 16px); overflow: auto; z-index: 50; }
   .lb-root .maplibregl-ctrl-bottom-right { bottom: 4px; right: var(--mid-r); }
 }
 
-/* ---------- touch screens: bigger hit areas for the small controls ---------- */
+/* ---------- very short landscape screens (e.g. 750x342): the rail's view buttons go two abreast so all
+   nine buttons (Search … More) fit without scrolling ---------- */
+@media (max-height: 420px) and (orientation: landscape) {
+  .lb-hud { --rail-w: 98px; }
+  .lb-rail-group { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+  .lb-rail > .lb-rail-search, .lb-rail > .lb-rail-layers, .lb-rail > .lb-rail-more { flex-direction: row; gap: 6px; font-size: 10px; }
+  .lb-rail-btn { min-height: 44px; }
+  /* Layers panel: the list gets the room. "Data & credits" stays one tap away in the More menu. */
+  .lb-dock-foot { display: none; }
+  .lb-brand { padding-top: 6px; padding-bottom: 6px; }
+}
+
+/* ---------- touch screens: bigger hit areas for the small controls ----------
+   Invisible ::after hit areas: the controls look the same, the touch target is at least 44 px. */
 @media (pointer: coarse) {
-  .lb-menu-item--keys { display: none; }
+  .lb-menu-item--keys, .lb-dock-keys { display: none; }
   .lb-pin { width: 32px; height: 32px; }
   .lb-expand { width: 34px; height: 34px; }
-  .lb-chip { height: 32px; }
-  .lb-switch--mini::after { content: ''; position: absolute; inset: -10px -6px; }
+  .lb-chip { height: 32px; position: relative; }
+  .lb-chip::after { content: ''; position: absolute; inset: -6px -1px; }
+  .lb-chips { padding-top: 6px; padding-bottom: 6px; }
+  .lb-st-chips { padding-top: 7px; padding-bottom: 7px; }
+  .lb-st-chips .lb-chip { height: 32px; }
+  .lb-switch::after { content: ''; position: absolute; inset: -12px -6px; }
+  .lb-switch--mini::after { inset: -14px -8px; }
+  .lb-iconbtn { position: relative; }
+  .lb-iconbtn::after { content: ''; position: absolute; inset: -6px; }
+  .lb-search-clear { position: relative; }
+  .lb-search-clear::after { content: ''; position: absolute; inset: -6px; }
+  .lb-byline a, .lb-credits-by a { position: relative; }
+  .lb-byline a::after, .lb-credits-by a::after { content: ''; position: absolute; inset: -14px -4px; }
+  .lb-sec-head { position: relative; }
+  .lb-sec-head::after { content: ''; position: absolute; inset: -9px 0; }
 }
 
 /* the top stat strip was dropped: no pinning to it */

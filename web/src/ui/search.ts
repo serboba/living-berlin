@@ -97,6 +97,14 @@ export function createSearch(opts: SearchOptions) {
   let debounce = 0;
   let timer = 0;
   let noteTimer = 0;
+  /** The live departures board currently in the body (renderStation updates it in place). */
+  let board: {
+    view: View; chipKey: string; chips: HTMLElement | null; list: HTMLOListElement; empty: HTMLElement; foot: HTMLElement;
+    rows: Map<string, { li: HTMLElement; sig: string }>;
+  } | null = null;
+  /** A search is in flight for the text in the box; the shown results are for an older query. */
+  let pending = false;
+  let enterWhenDone = false;
   const top = () => stack[stack.length - 1];
 
   // ---------- map overlays ----------
@@ -226,6 +234,9 @@ export function createSearch(opts: SearchOptions) {
       if (!q) kids.unshift(h('p', { class: 'lb-sr-hint', text: 'Find a station for its live departures, or a line (U6, S41, M10, 100) to see where its vehicles are.' }));
     }
     body.dataset.q = r?.q ?? '';
+    board = null;
+    body.classList.toggle('is-pending', pending && !!r);
+    body.setAttribute('aria-busy', String(pending));
     body.replaceChildren(...kids);
   }
 
@@ -236,21 +247,62 @@ export function createSearch(opts: SearchOptions) {
       h('h2', { class: 'lb-st-name', text: hit?.name ?? 'Station' }),
       h('div', { class: 'lb-st-modes' }, ...(hit?.modes ?? []).map((m) => h('span', { class: 'lb-mode-tag', 'data-mode': m, text: MODE_SHORT[m] }))),
     );
-    if (!d) { body.replaceChildren(h('p', { class: 'lb-sr-empty', text: 'Loading departures…' })); return; }
+    if (!d) { board = null; body.replaceChildren(h('p', { class: 'lb-sr-empty', text: 'Loading departures…' })); return; }
     const now = Date.now() / 1000;
     const modes = [...new Set(d.departures.map((x) => x.line.mode))];
-    const chips = modes.length > 1 ? h('div', { class: 'lb-st-chips', role: 'group', 'aria-label': 'Filter by mode' },
-      ...(['all', ...hit!.modes.filter((m) => modes.includes(m))] as (Mode | 'all')[]).map((m) => h('button', {
-        class: 'lb-chip', type: 'button', 'aria-pressed': String(v.mode === m), 'data-mode': m,
-        onclick: () => { v.mode = m; renderStation(v); },
-      }, m === 'all' ? 'All' : MODE_SHORT[m]))) : null;
-    const rows = d.departures.filter((x) => v.mode === 'all' || x.line.mode === v.mode).map((x) => depRow(x, now));
+    const chipModes = modes.length > 1 ? (['all', ...hit!.modes.filter((m) => modes.includes(m))] as (Mode | 'all')[]) : [];
+    // The board is updated in place every few seconds (rows keyed by departure), so a tap that lands during an
+    // update still reaches its row. Only a new station view, or a different set of filter chips, builds it afresh.
+    const chipKey = chipModes.join('|');
+    if (!board || board.view !== v || board.chipKey !== chipKey || !body.contains(board.list)) {
+      const chips = chipModes.length ? h('div', { class: 'lb-st-chips', role: 'group', 'aria-label': 'Filter by mode' },
+        ...chipModes.map((m) => h('button', {
+          class: 'lb-chip', type: 'button', 'aria-pressed': 'false', 'data-mode': m,
+          onclick: () => { v.mode = m; renderStation(v); },
+        }, m === 'all' ? 'All' : MODE_SHORT[m]))) : null;
+      board = {
+        view: v, chipKey, chips,
+        list: h('ol', { class: 'lb-dep-list' }) as HTMLOListElement,
+        empty: h('p', { class: 'lb-sr-empty', text: 'No departures in the next hour.' }),
+        foot: h('p', { class: 'lb-dep-foot' }),
+        rows: new Map(),
+      };
+      body.replaceChildren(...[chips, board.list, board.empty, board.foot].filter((x): x is HTMLElement => !!x));
+    }
+    const b = board;
+    b.chips?.querySelectorAll<HTMLElement>('.lb-chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.mode === v.mode)));
+    const deps = d.departures.filter((x) => v.mode === 'all' || x.line.mode === v.mode);
+    const seen = new Set<string>();
+    let prev: Element | null = null;
+    for (const x of deps) {
+      let id = `${x.key}|${x.t}`;
+      while (seen.has(id)) id += '+';
+      seen.add(id);
+      const sig = depSig(x);
+      let row = b.rows.get(id);
+      if (!row) {
+        row = { li: depRow(x, now), sig };
+        b.rows.set(id, row);
+      } else if (row.sig !== sig) {
+        const fresh = depRow(x, now);
+        row.li.replaceChildren(...fresh.childNodes);
+        row.sig = sig;
+      } else {
+        const inEl = row.li.querySelector('.lb-dep-in');
+        if (inEl) setText(inEl, inMin(x.p ?? x.t, now));
+      }
+      const want: Element | null = prev ? prev.nextElementSibling : b.list.firstElementChild;
+      if (want !== row.li) b.list.insertBefore(row.li, want);
+      prev = row.li;
+    }
+    for (const [id, row] of b.rows) if (!seen.has(id)) { row.li.remove(); b.rows.delete(id); }
+    b.list.hidden = deps.length === 0;
+    b.empty.hidden = deps.length > 0;
     const live = d.departures.some((x) => x.p !== null);
-    body.replaceChildren(...[chips,
-      rows.length ? h('ol', { class: 'lb-dep-list' }, ...rows) : h('p', { class: 'lb-sr-empty', text: 'No departures in the next hour.' }),
-      h('p', { class: 'lb-dep-foot', text: `${live ? 'Live delays from VBB where available; rows marked “timetable” have no live data yet.' : 'No live data for these yet: timetable times.'} Updated ${hhmm(v.at)}.` }),
-    ].filter((x): x is HTMLDivElement | HTMLOListElement => !!x));
+    setText(b.foot, `${live ? 'Live delays from VBB where available; rows marked “timetable” have no live data yet.' : 'No live data for these yet: timetable times.'} Updated ${hhmm(v.at)}.`);
   }
+  /** What a departure row shows, minus the countdown (which is patched in place). */
+  const depSig = (x: Departure) => [x.line.key, x.line.name, x.line.color, x.headsign, x.t, x.p, x.delay, x.canceled, x.running].join('\u0001');
 
   function depRow(x: Departure, now: number) {
     const di = delayInfo(x.delay, x.canceled);
@@ -279,6 +331,7 @@ export function createSearch(opts: SearchOptions) {
     titleBox.replaceChildren(h('div', { class: 'lb-ln-title' }, lineBadge(v.ref, 'lg'),
       h('div', { class: 'lb-ln-dirbox' }, h('span', { class: 'lb-ln-mode', text: kindLabel(v.ref.mode, v.ref.name) }),
         h('span', { class: 'lb-ln-dir', text: dir ? `to ${dir.headsign}` : '' }))), flip);
+    board = null;
     if (!d || !dir) { body.replaceChildren(h('p', { class: 'lb-sr-empty', text: d ? 'This line has no trips in the timetable.' : 'Loading the line…' })); return; }
     const now = Date.now() / 1000;
     const vs = d.vehicles.filter((x) => x.dir === v.dir);
@@ -317,6 +370,7 @@ export function createSearch(opts: SearchOptions) {
     field.hidden = detail;
     titleBox.hidden = !detail;
     clearBtn.hidden = !input.value;
+    if (v.kind !== 'results') { body.classList.remove('is-pending'); body.removeAttribute('aria-busy'); }
     if (v.kind === 'results') renderResults();
     else if (v.kind === 'station') renderStation(v);
     else renderLine(v);
@@ -325,14 +379,22 @@ export function createSearch(opts: SearchOptions) {
 
   // ---------- data ----------
   async function runSearch() {
+    clearTimeout(debounce);
     const my = ++seq;
     const c = map.getCenter();
-    try {
-      const r = await transitApi.search(input.value, [c.lng, c.lat]);
-      if (my !== seq) return;
-      results = r;
-    } catch { results = null; }
+    let r: SearchResults | null = null;
+    try { r = await transitApi.search(input.value, [c.lng, c.lat]); } catch { r = null; }
+    if (my !== seq) return; // a newer query was typed meanwhile: drop this (out-of-order) answer
+    results = r;
+    pending = false;
     if (top().kind === 'results') render();
+    if (enterWhenDone) { enterWhenDone = false; body.querySelector<HTMLButtonElement>('.lb-sr-row')?.click(); }
+  }
+  /** The text changed: old results are no longer for it. */
+  function markPending() {
+    if (pending) return;
+    pending = true;
+    if (top().kind === 'results' && open) render();
   }
   async function refresh(v: View) {
     if (v.kind === 'station') {
@@ -407,12 +469,14 @@ export function createSearch(opts: SearchOptions) {
   // ---------- events ----------
   input.addEventListener('input', () => {
     clearBtn.hidden = !input.value;
+    markPending();
     clearTimeout(debounce);
     debounce = window.setTimeout(runSearch, 70);
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
+      if (pending) { enterWhenDone = true; return; } // act on the results for what was typed, not the previous query
       body.querySelector<HTMLButtonElement>('.lb-sr-row')?.click();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -429,7 +493,7 @@ export function createSearch(opts: SearchOptions) {
     }
     if (e.key === 'Backspace' && top().kind !== 'results' && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); back(); }
   });
-  clearBtn.addEventListener('click', () => { input.value = ''; input.focus(); clearBtn.hidden = true; void runSearch(); });
+  clearBtn.addEventListener('click', () => { input.value = ''; input.focus(); clearBtn.hidden = true; markPending(); void runSearch(); });
   backBtn.addEventListener('click', back);
   closeBtn.addEventListener('click', () => setOpen(false));
   grab.addEventListener('click', () => el.classList.toggle('is-tall'));

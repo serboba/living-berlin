@@ -104,8 +104,11 @@ export function createRail(camera: Camera, opts: RailOptions) {
     const width = Math.min(300, r.left - 16);
     menu.style.width = `${width}px`;
     menu.style.right = `${W - r.left + 8}px`;
-    menu.style.bottom = `${Math.max(8, H - b.bottom)}px`;
-    menu.style.maxHeight = `${Math.max(160, b.bottom - 8)}px`;
+    // "More" can sit below the fold (short landscape screens, a scrolled rail): clamp to the viewport so the
+    // menu's top and bottom both stay on screen.
+    const bottom = Math.min(Math.max(8, H - b.bottom), Math.max(8, H - 168));
+    menu.style.bottom = `${bottom}px`;
+    menu.style.maxHeight = `${Math.max(120, H - bottom - 8)}px`;
   };
   const openMenu = () => {
     place();

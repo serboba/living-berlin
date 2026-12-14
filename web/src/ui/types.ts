@@ -7,6 +7,8 @@ export type ThemeMode = 'day' | 'golden' | 'dusk' | 'night';
 export interface WeatherSource {
   get(): WeatherNow | null;
   onChange(cb: () => void): () => void;
+  /** Feed health (layers/weather.ts); lets the chip say "unavailable" or "stale" instead of vanishing. */
+  status?(): { updated: number | null; stale: boolean; error: string | null };
 }
 
 export interface MountHudOptions {
