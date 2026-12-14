@@ -290,7 +290,7 @@ export class TransitMap {
     }
     for (const a of [P, C]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = n > 0; }
     g.setDrawRange(0, n);
-    const m = this.halo.material as THREE.ShaderMaterial; m.uniforms.uCore.value = smooth(0.55, 1.1, mpp); m.uniforms.uSize.value = Math.max(12, Math.min(20, 9 + 6 / Math.sqrt(Math.max(0.2, mpp)))) * Math.min(2, devicePixelRatio);
+    const m = this.halo.material as THREE.ShaderMaterial; m.uniforms.uCore.value = smooth(0.55, 1.1, mpp); m.uniforms.uSize.value = Math.max(16, Math.min(26, 12 + 7 / Math.sqrt(Math.max(0.2, mpp)))) * Math.min(2, devicePixelRatio);
   }
 
   // ---------------------------------------------------------------- badges, stations, stops (DOM)
