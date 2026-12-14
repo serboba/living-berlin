@@ -129,7 +129,21 @@ export default function createWallLayer(): LayerController {
     meta = { ...meta, summary: 'Loading the Wall’s course…' };
     wallData(onData);
   }
-  const shownMemorials = () => (wallShared.piecesVisible ? memorials.filter((m) => m.kind !== 'remnant' && m.kind !== 'tower') : memorials);
+  // While the Wall pieces layer is on it draws the remnants and towers itself; while the sectors layer is on, its crossing
+  // markers stand for the memorials within 40 m of a crossing (otherwise a tap on Checkpoint Charlie opens the memorial,
+  // not the crossing). Memoised so deck.gl keeps the same data array between frames.
+  let shownKey = '';
+  let shown: WallMemorial[] = [];
+  const shownMemorials = () => {
+    const key = `${version}|${wallShared.piecesVisible}|${wallShared.sectorsVisible}`;
+    if (key !== shownKey) {
+      shownKey = key;
+      const cs = wallShared.sectorsVisible ? data?.divided?.crossings ?? [] : [];
+      const atCrossing = (m: WallMemorial) => cs.some((c) => Math.hypot((c.lon - m.lon) * 67_800, (c.lat - m.lat) * 111_320) < 40);
+      shown = memorials.filter((m) => !(wallShared.piecesVisible && (m.kind === 'remnant' || m.kind === 'tower')) && !atCrossing(m));
+    }
+    return shown;
+  };
 
   const colOf = (m: WallMemorial, dark: boolean): RGB => (dark ? KINDS[m.kind].night : KINDS[m.kind].day);
 
@@ -268,7 +282,7 @@ export default function createWallLayer(): LayerController {
           pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 220],
           opacity: smooth((z - 11.2) / 1),
           parameters: ON_TOP,
-          updateTriggers: { getFillColor: [dark, selected, version, wallShared.piecesVisible], getRadius: [selected, version, wallShared.piecesVisible], getLineColor: dark },
+          updateTriggers: { getFillColor: [dark, selected, version], getRadius: [selected, version], getLineColor: dark },
         }),
       );
       if (labelItems.length) {

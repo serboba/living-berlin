@@ -68,6 +68,7 @@ import { DISTRICT_SECTOR, ORTSTEIL_DISTRICT, buildSectors, compareWithWall, diss
 import { isPiece, pickPieces } from '../server/src/feeds/_wall-pieces.ts';
 import { googleMapsUrl, graphHopperUrl, orderStops, walkLength } from '../web/src/layers/feeds/_wall-walk.ts';
 import { wallExaggeration } from '../web/src/layers/feeds/wall.ts';
+import { markerScale, slabScale, slabsAlong } from '../web/src/layers/feeds/wall-pieces.ts';
 
 const sq = (x: number, y: number, s = 0.01) => [[x, y, x + s, y, x + s, y + s, x, y + s, x, y]];
 
@@ -145,6 +146,33 @@ describe('Wall pieces', () => {
     expect(k.w3.kind).toBe('hinterland');
     expect(k.n4.kind).toBe('segment');
     expect(k.n4.name).toBe('Wall segments, Mitte');
+  });
+
+  it('marks a piece painted when an OSM mural / graffiti artwork stands on it', () => {
+    const wall = [[13.39, 52.535, 13.406, 52.535]];
+    const els = [
+      { type: 'way', id: 1, tags: { barrier: 'wall', wikidata: 'Q5086' }, geometry: [{ lon: 13.395, lat: 52.535 }, { lon: 13.396, lat: 52.535 }] },
+      { type: 'way', id: 2, tags: { barrier: 'wall', wikidata: 'Q5086' }, geometry: [{ lon: 13.40, lat: 52.535 }, { lon: 13.401, lat: 52.535 }] },
+      { type: 'node', id: 9, lon: 13.3955, lat: 52.53505, tags: { tourism: 'artwork', artwork_type: 'graffiti', name: 'Bild' } },
+      { type: 'node', id: 10, lon: 13.30, lat: 52.45, tags: { tourism: 'artwork', artwork_type: 'mural', description: 'Ein auf der Berliner Mauer sitzender Panda' } },
+    ];
+    const ps = pickPieces(els as any, { course: wall, wall, inner: [], area: () => null, sites: [] });
+    const k = Object.fromEntries(ps.map((p) => [p.id, p]));
+    expect(ps).toHaveLength(2); // the artwork itself is not a piece
+    expect(k.w1.mural).toBe(true);
+    expect(k.w2.mural).toBe(false);
+  });
+
+  it('stands Wall elements 1.2 m apart along a piece and scales them up when zoomed out', () => {
+    const p = { id: 'w1', kind: 'original', paths: [[13.4, 52.5, 13.4 + 12 / 67_766, 52.5]], mural: false } as any; // ~12 m east
+    const s = slabsAlong(p);
+    expect(s.length).toBeGreaterThanOrEqual(9);
+    expect(s.length).toBeLessThanOrEqual(11);
+    expect(Math.abs(s[0].yaw)).toBeLessThan(1);
+    expect(markerScale(11)).toBeGreaterThan(markerScale(14));
+    expect(markerScale(11) * 3.6 / (47_650 / 2 ** 11)).toBeGreaterThan(25); // ≥ 25 px tall at the city view
+    expect(slabScale(19)).toBe(1);
+    expect(slabScale(15)).toBeGreaterThan(6);
   });
 
   it('plans a walk nearest-first with links', () => {

@@ -1,6 +1,13 @@
 /* Wall pieces: walk planner panel (wall-pieces.ts), plus two small shared bits it relies on:
    card footer actions (Selection.actions) and layer presets in the Layers sheet (LayerController.presets). */
 .lb-card-actions { display: contents; }
+/* plain (secondary) buttons: the HUD only styles .lb-btn--primary, so give these a readable glass look */
+.lb-card-actions .lb-btn, .lb-wallwalk .lb-btn {
+  background: rgba(255, 255, 255, 0.08); color: var(--lb-text, #eef2fa); border-color: rgba(255, 255, 255, 0.18);
+  text-decoration: none; padding: 0 12px;
+}
+.lb-card-actions .lb-btn:hover, .lb-wallwalk .lb-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.lb-wallwalk .lb-btn { flex: 0 1 auto; height: 32px; }
 .lb-card-foot .lb-btn[aria-pressed='true'] { background: rgba(255, 92, 178, 0.22); border-color: rgba(255, 92, 178, 0.7); }
 
 .lb-presets { display: grid; gap: 6px; padding: 0 12px 10px 12px; }

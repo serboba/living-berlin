@@ -19,5 +19,6 @@ export function wallData(cb: (r: Api<WallData>) => void): void {
   }
 }
 
-/** Cross-layer hints: the Wall layer hides its remnant/watchtower memorial dots while the Wall pieces layer shows them. */
-export const wallShared = { piecesVisible: false };
+/** Cross-layer hints: the Wall layer hides its remnant/watchtower memorial dots while the Wall pieces layer shows them,
+ *  and the memorials at a crossing while the sectors layer shows the crossing markers. */
+export const wallShared = { piecesVisible: false, sectorsVisible: false };

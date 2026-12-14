@@ -661,3 +661,118 @@ Complaint: roads looked like OSM's yellow/white highway lines. Road drawing now 
 - Markings/lights are laid along the real OSM runway centrelines by `npm run build-airport` (tools/build-airport.ts,
   4 cached z12 tiles) into `web/src/assets/airport-ber.json` (~70 KB, committed, bundled). Terminal/hangar buildings
   come from the OSM building tiles (far skyline below z14, `building-3d` above).
+
+## Divided Berlin: sectors, crossings, surviving Wall pieces (Dec 2026)
+- **One connector, bigger payload.** `server/src/feeds/berlin-wall.ts` now also builds `divided` (sectors, old
+  boroughs, crossings, deviation check, notes) via `_sectors.ts` and `pieces` (surviving remnants) via
+  `_wall-pieces.ts`. No new connector, no registry change. The cache is rebuilt when either field is missing, so
+  **the Node server / Worker must be restarted or redeployed** to serve the new payload (~263 KB raw, divided ~97 KB).
+  The browser never calls gdi.berlin.de for vector data; the three Wall layers share one poll (`_wall-data.ts`).
+- **Sectors (1945–1990).** ALKIS Ortsteile WFS (`gdi.berlin.de/services/wfs/alkis_ortsteile`, dl-de/zero-2.0), 97
+  Ortsteile mapped to the 20 boroughs of 1945 (Marzahn/Hohenschönhausen/Hellersdorf split out of Lichtenberg later, so
+  23 names), then to sectors: US = Kreuzberg, Neukölln, Tempelhof, Schöneberg, Steglitz, Zehlendorf; UK = Tiergarten,
+  Charlottenburg, Wilmersdorf, Spandau; FR = Wedding, Reinickendorf; Soviet = the rest. Dissolved at the connector
+  (shared-edge cancellation on 1e-7 quantised vertices), simplified (sectors 8 m, boroughs 20 m). An Ortsteil not in
+  the table throws, so a renamed Ortsteil fails loudly instead of silently landing in the wrong sector.
+  Areas: US 209.9 km², UK 169.4, FR 104.4, Soviet 404.0.
+- **Check vs the Wall.** The West Berlin outline compared with the 1989 border (wall + water border + political
+  border): median 5 m, p95 69 m, 95.4 % within 100 m, ~7.5 km more than 100 m off. Nearly all of that is **West
+  Staaken** (max 1.76 km): de jure British sector, handed to the Soviet zone in 1951 and back to Spandau in 1990;
+  today's Ortsteil boundaries put it in the British sector, so the polygon is the 1945 sector, not the 1951–90 line.
+  Also ~200 m at Erlengrund/Fichtewiese (1988 territory swap). Exceptions are described in the cards, not drawn:
+  Steinstücken (US exclave, corridor 1972), Lenné triangle (East territory west of the Wall, swapped 1988), smaller
+  exclaves. No invented geometry.
+- **Crossings.** 11 checkpoints; positions from Wikidata P625 (SPARQL on query.wikidata.org; www.wikidata.org is
+  blocked here) and dropped if >1.5 km from the course. Two Wikidata coordinates were wrong (Sonnenallee 813 m inside
+  Neukölln, Staaken 1.1 km off at the city limit), so they are overridden by where the road (OSM ways 26236061,
+  515037420) crosses the 1989 course; each crossing records `posSource`. Who could cross / opened / closed come from
+  the en Wikipedia "Berlin border crossings" article; leads via Wikipedia REST summaries (429s happen: cached, retried
+  on the next rebuild).
+- **Surviving pieces.** OSM via the maps.mail.ru Overpass mirror (frequent 504s: a failed fetch keeps the previous
+  list until the next rebuild). Lifecycle-prefixed tags (`demolished:`, `removed:`, `was:` …), info boards, plaques,
+  archaeological sites and water towers excluded; thin closed areas (East Side Gallery) kept as lines; kind
+  (original / hinterland / relocated segment / watchtower) by distance to the border wall vs the inner wall; same-kind
+  lines within 30 m merged. 54 pieces (595 OSM elements incl. artwork nodes), ~3.0 km still in place; photos from OSM `wikimedia_commons`
+  / Wikidata P18 via `_commons.ts` (7 have one). The Geoportal Denkmal WFS (`denkmale:denkmale`) has only ids and
+  links, no names or types, so it is not used.
+- **Rendering.** Historic course: warm-white translucent body with a glowing rose/magenta top (`#ff5cb2` night,
+  `#d61c7e` day; no transit line or road uses it), **height exaggerated** ×8 up to z12.5, easing to the real 3.6 m by
+  z17 (legend and card say so).
+- **Pieces as 3D Wall elements** (`web/src/layers/feeds/_wall-slab.ts`, SimpleMeshLayer with baked colours like the
+  Christmas trees): the L-shaped "Grenzmauer 75" element (3.6 m, 1.2 m wide, L-foot, round cap pipe). Below z15 each
+  piece is a row of three elements (towers: a square BT-6-style tower) scaled up to stay ~30–52 px tall, so every piece
+  is findable from the city view; from z15 elements stand every 1.2 m along the real OSM line, height exaggerated
+  (×8) at z15 easing to real size by z18.5. Painted (graffiti) elements where OSM marks the piece as painted: a
+  `tourism=artwork` node with `artwork_type` mural/graffiti/street_art within 15 m (that is how the East Side Gallery's
+  pictures are mapped; the wall ways themselves carry no mural tag) or mural/gallery/graffiti in its own tags. Artwork
+  nodes count as pieces only when painted on Wall elements (material concrete or "Teile der Berliner Mauer"…), not
+  murals that depict the Wall. A faint cool additive uplight at night. Footprint lines (grey, dark rim) fade out at
+  z15; labels from z14.5. 54 pieces, 5 painted. Sectors: flat muted fills under buildings, borough edges from z11.5, large labels incl.
+  "SECTEUR FRANÇAIS" and "СОВЕТСКИЙ СЕКТОР".
+- **Divided Berlin view** (`web/src/ui/divided.ts`): one toggle in the Wall card and as a preset under the Wall layer
+  turns on Wall + sectors + pieces + 1953 aerial, dims other deck layers (opacity ×0.2), flies to an overview; off
+  restores the previous layers and camera.
+- **Wall walk** (preset under "Wall pieces"): pieces sorted by distance (geolocation, else map centre), checkboxes,
+  "Nearest 5", nearest-neighbour order, dashed **straight-line** route (said so in the UI), distance at 80 m/min, and
+  Google Maps (first 10 stops) / GraphHopper (OSM) walking links. Nearest piece also appears in "Near me".
+- Shared files touched (small edits): `web/src/core/types.ts` (card actions, layer presets), `web/src/ui/card.ts`,
+  `web/src/ui/dock.ts`, `web/src/ui/hud.ts`, `web/src/ui/nearby.ts`, `server/src/core/api.ts` (STATIC_CREDITS),
+  `DATA_LICENSES.md`.
+- Testing note: under heavy machine load MapLibre's `load` can take ~55 s in headless Chromium; the controllers only
+  start then, so browser checks must wait for `map.loaded()` instead of a fixed delay.
+- While the sectors layer is on, Wall memorials within 40 m of a crossing are not drawn (the crossing marker stands for
+  them), otherwise a tap on Checkpoint Charlie opened the memorial instead of the crossing card. The memorial list is
+  memoised (it was a new array every frame while the pieces layer was on, so deck.gl re-uploaded it each frame).
+- Headless clicks on the interleaved overlay sometimes never reach `onClick` under heavy load (the pick itself is
+  right); screenshot scripts fall back to calling the overlay's onClick with the same pick. Machine-load crashes of
+  headless Chromium were avoided by blocking the far-skyline asset, the transit index and the traffic feed in the
+  piece/overview screenshots.
+
+## Landmarks in 3D: detailed models of iconic buildings, city-wide (Dec 2026)
+
+User complaint: Gendarmenmarkt & co. were boxes (OSM footprint extrusions have no domes, spires or pitched roofs).
+Layer **"Landmarks in 3D"** (group City, on by default): `web/src/layers/feeds/landmarks3d.ts`. Builder:
+`tools/build-landmarks3d.ts` (`npm run build-landmarks3d`, ~1 min with warm cache) + geometry kernel
+`tools/landmark-geom.ts`; format `shared/landmarks3d.ts`; tests `tests/landmarks3d.test.ts`.
+
+- **21 landmarks**, drawn from **z10.5** anywhere in the city (the skyline reads from afar): Französischer Dom,
+  Deutscher Dom, Konzerthaus, Berliner Dom (+ corner towers), Reichstag (glass dome lit at night), Brandenburger Tor
+  (columns + Quadriga), Fernsehturm, Rotes Rathaus, Siegessäule (+ gilded Victoria), Kaiser-Wilhelm-Gedächtniskirche
+  (ruin tower + blue glass octagon/bell tower lit at night), Humboldt Forum (dome + lantern), Oberbaumbrücke (towers +
+  arches), Marienkirche, Nikolaikirche, St.-Hedwigs-Kathedrale, Neue Synagoge (gilded domes), Schloss
+  Charlottenburg (cupola), Funkturm (steel lattice), Bode-Museum (domes), Alte Nationalgalerie, Altes Museum.
+- **Sources** (per landmark in `data/landmarks3d/report.json` after a build):
+  - OSM `building:part` (Simple 3D Buildings tags) from ONE Overpass query to the maps.mail.ru mirror (cached in
+    `data/landmarks3d/cache/overpass.json`, `--refresh` to refetch; retries politely on 429/504). Roofs generated:
+    dome/onion/cone/pyramidal/sphere revolved and fitted to the footprint (near-circular footprints → 32-gon);
+    gabled/hipped/half-hipped/side_hipped/mansard/gambrel/round/saltbox/crosspitched as piecewise-linear height
+    fields on the footprint's minimum-area rectangle (footprint cut along the kink lines, earcut, walls split to meet
+    the roof = exact straight skeleton for rectangles); skillion by roof:direction. Colours from building:colour /
+    roof:colour / *:material (copper → verdigris, gold → gilded).
+  - LoD2 (same ATOM feed as the pilot; 12 km tiles cached in `data/landmarks3d/cache/lod2/`): fills missing part
+    heights (sampled from the LoD2 roof surfaces), raises domes OSM maps too low (Bode-Museum), and is the geometry
+    itself where OSM's parts are incomplete (Gendarmenmarkt churches, Konzerthaus, Alte Nationalgalerie, Altes Museum,
+    Charlottenburg, Humboldt Forum body). LoD2's generalised dome pyramids (steep roof faces above 40 m) are replaced
+    by revolved domes fitted to the drum (Französischer Dom 50.1–61.4 m, Deutscher Dom 51.2–63.0 m, Ø 18.5 m).
+  - Documented dimensions where neither maps the element: Fernsehturm shaft taper (OSM: plain cylinder; sphere,
+    upper shaft and antenna bands are OSM's), Victoria on the Siegessäule (58.6 → 67 m, Wikidata P2048), Quadriga
+    block (20 → 26 m, P2048), Berliner Dom lantern crown (82 → 98 m, P2048), Funkturm lattice (OSM maps it as a solid
+    pyramid; legs/rings/bracing follow that pyramid, OSM's restaurant and platform parts kept), Oberbaumbrücke's
+    seven arches (two arched side walls, no deck: the map's road on the bridge is at ground level and must stay visible).
+    **Approximate, not verified:** Charlottenburg's cupola (LoD2 has none; OSM maps only the 13 m drum footprint
+    without heights; Wikipedia was rate-limiting this session, so the ≈ 42 m top is a proportion-based estimate).
+  - Checks against Wikidata P2048: Fernsehturm 368 ✓, Berliner Dom 98 ✓, Siegessäule 67 ✓, KWG 71 ✓, Reichstag 47
+    (model 48), Brandenburger Tor 26 ✓, Nikolaikirche 84.4 (81.8), Marienkirche 91 (90), Funkturm 146.78 ✓.
+    Rotes Rathaus: OSM's tower parts reach 94 m, LoD2 83.7 m, Wikidata 74 m (tower); left at OSM's value.
+- **Asset**: `web/src/assets/landmarks3d.bin.gz` (**committed**, ~0.37 MB, ~43k triangles), imported with `?url` like
+  the far skyline: content-hashed, no deploy-time build, works in dev/preview/Worker. Rebuild + commit when OSM
+  changes (rarely). One draw call per landmark (21), same lighting uniforms as the pilot.
+- **Hiding what the models replace**: (1) base-map `building-3d`/`building-roof` by OpenFreeMap feature id (ids in
+  the asset, ~150; the pilot and the landmarks now share one combined filter via `setOsmHiddenSet` in
+  buildings3d.ts); (2) far skyline (`building-far`, z9.5–14.3) by id at runtime: its GeoJSON is read back with
+  `getData()` and features whose centre is inside an outline (and which aren't much larger blocks) are filtered out.
+  Note: `setFarHiddenArea` in far-buildings.ts uses `within`, which MapLibre only evaluates for Point/LineString
+  features: for polygons it is always false, so it hides nothing. (3) The LoD2 pilot: its builder now tags LoD2
+  buildings under a landmark outline with material 255 (pilot data rebuilt); the pilot shader drops them while the
+  landmarks layer draws, and shows them again when it is switched off.
+- **Gotcha**: Overpass `out tags geom` drops relation members (no geometry for multipolygons): use `out geom`.

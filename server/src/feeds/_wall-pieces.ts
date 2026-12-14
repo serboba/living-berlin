@@ -33,6 +33,9 @@ export interface WallPiece {
   /** nearest headline memorial site within 400 m */
   near: string | null;
   description: string | null;
+  /** OSM marks it as painted: a tourism=artwork node (artwork_type mural/graffiti/street_art) within 15 m (the East
+   *  Side Gallery's pictures are mapped like that), or its own tags say mural / graffiti / gallery */
+  mural: boolean;
   photo: CommonsPhoto | null;
 }
 
@@ -48,7 +51,9 @@ export const PIECES_QUERY = (bb: { south: number; west: number; north: number; e
  nwr["historic"]["description"~"Wachturm|Beobachtungsturm|Grenzturm",i];
  nwr["memorial"="wall"];
 );
-out geom tags;`;
+out geom tags;
+node["tourism"="artwork"]["artwork_type"~"mural|graffiti|street_art",i];
+out;`;
 
 export interface OsmGeomEl {
   type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number };
@@ -115,8 +120,13 @@ interface Raw { ids: string[]; kind: PieceKind; paths: number[][]; pts: [number,
 
 export function pickPieces(els: OsmGeomEl[], ctx: Context): Omit<WallPiece, 'photo'>[] {
   const lines: Raw[] = [], points: Raw[] = [];
+  // painted artworks mapped as points along a wall (each picture of the East Side Gallery is such a node)
+  const art: number[] = [];
+  for (const e of els) if (e.type === 'node' && e.lat != null && e.lon != null && isArtwork(e.tags ?? {})) art.push(e.lon, e.lat);
   for (const e of els) {
     const t = e.tags ?? {};
+    // an artwork is a piece only when it is painted ON Wall elements (not a mural that depicts the Wall)
+    if (isArtwork(t) && !(isPiece(t) && (/concrete|beton/i.test(t.material ?? '') || /teile? der berliner mauer|mauersegment|mauerst(ü|ue)ck|mauerteil|wall segment|piece of the berlin wall/i.test(`${t.name ?? ''} ${t.description ?? ''} ${t['description:en'] ?? ''}`)))) continue;
     const what = isPiece(t);
     if (!what) continue;
     const id = `${e.type[0]}${e.id}`;
@@ -206,7 +216,7 @@ export function pickPieces(els: OsmGeomEl[], ctx: Context): Omit<WallPiece, 'pho
     const named = g.tags.map((t) => t.name).find((n) => n && !GENERIC_NAME.test(n.trim()));
     const area = ctx.area(lon, lat);
     // only the big open-air sites name a stretch after themselves (other headline places nearby are museums, chapels…)
-    const siteName = site && /east side gallery|berlin wall memorial|gedenkstätte berliner mauer|mauerpark/i.test(site.s.name) && (site.d <= 150 || (lengthM >= 100 && site.d <= 300)) ? site.s.name : null;
+    const siteName = site && /^(east side gallery|berlin wall memorial|gedenkstätte berliner mauer|mauerpark)$/i.test(site.s.name.trim()) && (site.d <= 150 || (lengthM >= 100 && site.d <= 300)) ? site.s.name : null;
     const label = g.paths.length && g.kind === 'segment' ? 'Wall stretch' : LABEL[g.kind];
     const name = named ?? siteName ?? `${label}${area ? `, ${area}` : ''}`;
     const heights = g.tags.map((t) => parseFloat(t.height ?? '')).filter((h) => h > 0 && h < 30);
@@ -218,11 +228,29 @@ export function pickPieces(els: OsmGeomEl[], ctx: Context): Omit<WallPiece, 'pho
       heightM: heights.length ? Math.max(...heights) : null,
       dist: Math.round(g.paths.length ? Math.min(...g.paths.map((p) => meanDist(p, ctx.course))) : distToLines(lon, lat, ctx.course)),
       area, near: site ? site.s.name : null, description: desc,
+      mural: g.tags.some(isMural) || artNear(art, g.paths, g.pts),
       // file names for the photo pass (dropped before output)
       ...({ _files: g.tags.flatMap(photoFiles), _qids: g.tags.map((t) => t.wikidata).filter((q) => q && q !== 'Q5086') } as any),
     });
   }
   return out.sort((a, b) => b.lengthM - a.lengthM || a.name.localeCompare(b.name));
+}
+
+/** tourism=artwork painted on something (mural, graffiti, street art) */
+const isArtwork = (t: Record<string, string>) => t.tourism === 'artwork' && /mural|graffiti|street_art/i.test(t.artwork_type ?? '');
+/** Is a painted-artwork node within 15 m of the piece (its lines, or 20 m of its point)? */
+function artNear(art: number[], paths: number[][], pts: [number, number][]): boolean {
+  for (let i = 0; i < art.length; i += 2) {
+    if (paths.length ? distToLines(art[i], art[i + 1], paths) <= 15 : pts.some(([x, y]) => dm(x, y, art[i], art[i + 1]) <= 20)) return true;
+  }
+  return false;
+}
+const MURAL_TEXT = /\b(gallery|galerie|graffiti|mural|murals|wandbild|wandmalerei|bemal|street ?art)/i;
+/** Do an element's own OSM tags say it is painted (a mural / graffiti gallery)? */
+export function isMural(t: Record<string, string>): boolean {
+  if (/mural|graffiti|street_art|painting/i.test(t.artwork_type ?? '')) return true;
+  if (Object.keys(t).some((k) => k === 'mural' || k.startsWith('mural:'))) return true;
+  return MURAL_TEXT.test(t.name ?? '') || MURAL_TEXT.test(t.description ?? '') || MURAL_TEXT.test(t['name:en'] ?? '');
 }
 
 /** Commons file names from OSM tags (wikimedia_commons=File:…, image=…commons…/File:…). */

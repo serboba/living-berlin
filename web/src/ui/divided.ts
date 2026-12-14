@@ -9,7 +9,7 @@ import type { LayerController } from '../core/types.ts';
 /** The historical layers the view switches on (ids of wall.ts, wall-sectors.ts, wall-pieces.ts, wall-aerial.ts). */
 export const DIVIDED_LAYERS = ['wall', 'wallsectors', 'wallpieces', 'aerial1953'];
 /** Opacity factor for every other layer while the view is on. */
-const DIM = 0.35;
+const DIM = 0.2;
 
 let map: maplibregl.Map | null = null;
 let controllers: LayerController[] = [];

@@ -1,21 +1,26 @@
 // Wall pieces: what SURVIVES of the Berlin Wall (stretches still standing, hinterland wall, segments put up elsewhere,
 // watchtowers), from OpenStreetMap via /api/feeds/berlin-wall (`pieces`, server: feeds/_wall-pieces.ts). Off by
 // default; part of the "Divided Berlin" view.
-// Look ("real and still there", unlike the glowing historic course of wall.ts): solid concrete-grey lines with a dark
-// outline, at close range solid grey walls at their real mapped height; points are a wall-segment or watchtower icon
-// with a dark rim. Labels from z14.5. Card: what it is, how much survives, access, photo (Wikimedia Commons).
+// Look ("real and still there", unlike the glowing historic course of wall.ts): 3D models of the Wall's L-shaped
+// concrete elements (_wall-slab.ts), like the Christmas trees of city-markets.ts. Below z15 every piece is a row of three
+// elements (a watchtower model for towers) scaled up so it stays ~30–50 px tall and can be found from the city view;
+// from z15 the elements stand along the piece's real OSM line, 1.2 m apart, height exaggerated (×8 at z15 → real 3.6 m
+// by z18.5). Pieces OSM marks as murals (East Side Gallery…) are graffiti-painted. A faint cool uplight at night.
+// Solid concrete-grey lines with a dark outline mark the footprint. Labels from z14.5. Card: what it is, how much survives, access, photo (Wikimedia Commons).
 // "Wall walk" planner (preset under the layer, or "Plan a Wall walk" on a card): pieces sorted by distance from you
 // (browser location, else the map centre), tick the ones to visit, ordered nearest-first; the route is drawn as a
 // dashed line of STRAIGHT segments (real paths are longer), with distance, walking time and links to Google Maps or
 // GraphHopper (OpenStreetMap) walking directions.
-import { IconLayer, PathLayer, SolidPolygonLayer, TextLayer } from '@deck.gl/layers';
+import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { SimpleMeshLayer } from '@deck.gl/mesh-layers';
 import { PathStyleExtension } from '@deck.gl/extensions';
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import type maplibregl from 'maplibre-gl';
 import type { LayerController, LayerMeta, NearbyItem, Selection } from '../../core/types.ts';
 import type { WallData } from '../../../../server/src/feeds/berlin-wall.ts';
 import type { PieceKind, WallPiece } from '../../../../server/src/feeds/_wall-pieces.ts';
-import { FONT, ON_TOP, isDark, smooth, type Api, type RGBA } from './_city.ts';
+import { ADDITIVE, FONT, ON_TOP, isDark, smooth, type Api, type RGBA } from './_city.ts';
+import { MURAL_VARIANTS, ROW, ROW_MURAL, SLAB, SLAB_H, SLAB_MURAL, SLAB_W, TOWER, TOWER_H } from './_wall-slab.ts';
 import { wallData, wallShared } from './_wall-data.ts';
 import { dist, googleMapsUrl, graphHopperUrl, orderStops, walkLength } from './_wall-walk.ts';
 import { chooseOrigin, fmtDist, type GeoError, type Origin } from '../../ui/nearby-pick.ts';
@@ -29,30 +34,50 @@ export const PIECE_KIND: Record<PieceKind, { label: string; what: string }> = {
   tower: { label: 'Watchtower', what: 'A surviving border watchtower' },
 };
 const CONCRETE: RGBA = [178, 180, 184, 255], CONCRETE_DAY: RGBA = [150, 152, 158, 255], RIM: RGBA = [24, 26, 32, 255];
-const HALF_W = 0.6;
 const KX = 111_320 * Math.cos(52.5 * Math.PI / 180), KY = 111_320;
-
-// icons (SVG data URLs): an L-shaped "Grenzmauer 75" segment and a watchtower, concrete grey with a dark rim
-const svg = (body: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">${body}</svg>`);
-const ICONS = {
-  piece: { url: svg('<rect x="2" y="2" width="44" height="44" rx="10" fill="#1a1c22"/><path d="M17 9h10q3 0 3 3v22h7v5H11v-5h6z" fill="#c7c9ce"/><path d="M17 12h10" stroke="#8d9097" stroke-width="2"/>'), width: 48, height: 48, id: 'piece' },
-  tower: { url: svg('<rect x="2" y="2" width="44" height="44" rx="10" fill="#1a1c22"/><path d="M15 9h18v4l-2 0v4h-14v-4h-2z" fill="#c7c9ce"/><path d="M19 17h10l2 22H17z" fill="#c7c9ce"/><rect x="18" y="11" width="12" height="2" fill="#1a1c22"/>'), width: 48, height: 48, id: 'tower' },
-};
-
-interface Quad { poly: [number, number][]; h: number }
-function quads(p: WallPiece): Quad[] {
-  const out: Quad[] = [];
-  const hgt = p.heightM ?? 3.6;
+const DETAIL_Z = 15; // from here line pieces stand element by element along their real line
+const mppAt = (z: number) => 47_650 / 2 ** z; // metres per CSS pixel at Berlin's latitude
+/** Marker scale below DETAIL_Z: a row of elements stays ~30 px (z10) to ~52 px (z14.5) tall; quantised. */
+export function markerScale(z: number): number {
+  const px = 30 + 22 * Math.min(1, Math.max(0, (z - 10) / 4.5));
+  return Math.round(Math.max(1, (px * mppAt(z)) / SLAB_H) * 4) / 4;
+}
+/** Height exaggeration of the elements along the line from DETAIL_Z: ~40 px tall up to z16.5 (×8 at z15, ×4 at z16),
+ *  easing to the real 3.6 m by z18.5. */
+export function slabScale(z: number): number {
+  const raw = Math.max(1, (40 * mppAt(z)) / SLAB_H);
+  const fade = Math.min(1, Math.max(0, (18.5 - z) / 2));
+  return Math.round((1 + (raw - 1) * fade) * 4) / 4;
+}
+/** One element along a piece's line. */
+interface Slab { p: WallPiece; pos: [number, number]; yaw: number; v: number }
+/** Elements every SLAB_W metres along each path, turned along the line; v = mural variant. */
+export function slabsAlong(p: WallPiece): Slab[] {
+  const out: Slab[] = [];
+  let k = 0;
   for (const f of p.paths) {
+    let carry = SLAB_W / 2; // distance to the next element centre
     for (let i = 2; i + 1 < f.length; i += 2) {
       const x0 = f[i - 2], y0 = f[i - 1], x1 = f[i], y1 = f[i + 1];
       const dx = (x1 - x0) * KX, dy = (y1 - y0) * KY, len = Math.hypot(dx, dy);
-      if (len < 0.3) continue;
-      const nx = (-dy / len) * HALF_W / KX, ny = (dx / len) * HALF_W / KY;
-      out.push({ poly: [[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny]], h: hgt });
+      if (len < 0.05) continue;
+      const yaw = (Math.atan2(dy, dx) * 180) / Math.PI;
+      let s = carry;
+      for (; s <= len; s += SLAB_W) out.push({ p, pos: [x0 + ((x1 - x0) * s) / len, y0 + ((y1 - y0) * s) / len], yaw, v: k++ % MURAL_VARIANTS });
+      carry = s - len;
     }
   }
   return out;
+}
+/** Direction of the piece's line at its anchor (degrees, as slabsAlong), 0 for points. */
+function anchorYaw(p: WallPiece): number {
+  let best = Infinity, yaw = 0;
+  for (const f of p.paths) for (let i = 2; i + 1 < f.length; i += 2) {
+    const mx = (f[i - 2] + f[i]) / 2, my = (f[i - 1] + f[i + 1]) / 2;
+    const d = Math.hypot((mx - p.lon) * KX, (my - p.lat) * KY);
+    if (d < best) { best = d; yaw = (Math.atan2((f[i + 1] - f[i - 1]) * KY, (f[i] - f[i - 2]) * KX) * 180) / Math.PI; }
+  }
+  return yaw;
 }
 const toPath = (f: number[]): [number, number][] => { const o: [number, number][] = []; for (let i = 0; i + 1 < f.length; i += 2) o.push([f[i], f[i + 1]]); return o; };
 
@@ -61,7 +86,9 @@ export default function createPiecesLayer(): LayerController {
   let pieces: WallPiece[] = [];
   let byId = new Map<string, WallPiece>();
   let paths: { p: WallPiece; path: [number, number][] }[] = [];
-  let walls: Quad[] = [];
+  let slabs: Slab[] = [];
+  let slabsBy: Slab[][] = []; // [plain, mural variant 0..3]
+  let yawOf = new Map<string, number>();
   let builtAt = 0;
   let selected: string | null = null;
   let loading = false;
@@ -81,7 +108,9 @@ export default function createPiecesLayer(): LayerController {
       pieces = d.list;
       byId = new Map(pieces.map((p) => [p.id, p]));
       paths = pieces.flatMap((p) => p.paths.map((f) => ({ p, path: toPath(f) })));
-      walls = pieces.flatMap(quads);
+      slabs = pieces.filter((p) => p.kind !== 'tower').flatMap(slabsAlong);
+      slabsBy = [slabs.filter((x) => !x.p.mural), ...Array.from({ length: MURAL_VARIANTS }, (_, v) => slabs.filter((x) => x.p.mural && x.v === v))];
+      yawOf = new Map(pieces.map((p) => [p.id, anchorYaw(p)]));
       for (const id of [...chosen]) if (!byId.has(id)) chosen.delete(id);
       version++;
       rebuildRoute();
@@ -254,22 +283,58 @@ export default function createPiecesLayer(): LayerController {
         // dark rim, then the concrete line on top: solid, not glowing
         new PathLayer<{ p: WallPiece; path: [number, number][] }>({
           id: 'pieces-rim', data: paths, getPath: (d) => d.path as any, getColor: RIM, getWidth: 8, widthUnits: 'pixels',
-          capRounded: true, jointRounded: true, parameters: ON_TOP as any, opacity: 1 - near * 0.6,
+          capRounded: true, jointRounded: true, parameters: ON_TOP as any, opacity: 1 - near,
         }),
         new PathLayer<{ p: WallPiece; path: [number, number][] }>({
           id: 'pieces-lines', data: paths, getPath: (d) => d.path as any,
           getColor: (d) => (d.p.kind === 'segment' ? [141, 144, 151, 255] : d.p.kind === 'hinterland' ? [169, 172, 179, 255] : top) as RGBA,
           getWidth: 4.5, widthUnits: 'pixels', capRounded: true, jointRounded: true,
-          pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 200], parameters: ON_TOP as any, opacity: 1 - near * 0.6,
+          pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 200], parameters: ON_TOP as any, opacity: 1 - near,
           updateTriggers: { getColor: dark },
         }),
       ];
-      if (near > 0.01) {
-        layers.push(new SolidPolygonLayer<Quad>({
-          id: 'pieces-3d', data: walls, getPolygon: (d) => d.poly as any, extruded: true, getElevation: (d) => d.h,
-          getFillColor: dark ? [170, 172, 176, 255] : [196, 198, 202, 255], material: { ambient: 0.6, diffuse: 0.6, shininess: 4, specularColor: [60, 60, 60] },
-          opacity: near,
+      // ---------- the 3D Wall elements ----------
+      const detail = z >= DETAIL_Z;
+      const ms = markerScale(z), ss = slabScale(z);
+      const tint = (p: WallPiece): RGBA => (`piece:${p.id}` === selected ? [255, 232, 180, 255] : chosen.has(p.id) ? [255, 248, 236, 255] : dark ? [228, 230, 236, 255] : [255, 255, 255, 255]);
+      const markers = detail ? pieces.filter((p) => !p.paths.length || p.kind === 'tower') : pieces;
+      if (dark) {
+        // a faint cool uplight on the ground (additive) so the concrete reads at night
+        layers.push(new ScatterplotLayer<WallPiece>({
+          id: 'pieces-uplight', data: markers, getPosition: (p) => [p.lon, p.lat],
+          getRadius: (p) => (p.kind === 'tower' ? 2 : 2.6), radiusUnits: 'meters', radiusScale: detail ? ss : ms, radiusMinPixels: 6,
+          getFillColor: [170, 200, 255, 42], parameters: ADDITIVE as any, updateTriggers: { getRadius: version },
         }));
+        if (detail) {
+          layers.push(new PathLayer<{ p: WallPiece; path: [number, number][] }>({
+            id: 'pieces-uplight-line', data: paths, getPath: (d) => d.path as any, getColor: [170, 200, 255, 60],
+            getWidth: 2.4 * ss, widthUnits: 'meters', widthMinPixels: 6, capRounded: true, jointRounded: true, parameters: ADDITIVE as any,
+          }));
+        }
+      }
+      const rowOf = (p: WallPiece) => p.kind === 'tower' ? 'tower' : p.mural ? 'mural' : 'plain';
+      for (const kind of ['plain', 'mural', 'tower'] as const) {
+        const data = markers.filter((p) => rowOf(p) === kind);
+        if (!data.length) continue;
+        layers.push(new SimpleMeshLayer<WallPiece>({
+          id: `pieces-row-${kind}`, data, mesh: (kind === 'tower' ? TOWER : kind === 'mural' ? ROW_MURAL : ROW) as any,
+          getPosition: (p) => [p.lon, p.lat, 0], getOrientation: (p) => [0, yawOf.get(p.id) ?? 0, 0],
+          getColor: tint, sizeScale: detail ? (kind === 'tower' ? Math.max(1, ss * 0.6) : ss) : kind === 'tower' ? ms * 0.55 : ms, material: false,
+          pickable: true, autoHighlight: true, highlightColor: [255, 240, 200, 90],
+          updateTriggers: { getColor: [selected, version, dark, chosen.size], getOrientation: version },
+        }));
+      }
+      if (detail) {
+        slabsBy.forEach((data, i) => {
+          if (!data.length) return;
+          layers.push(new SimpleMeshLayer<Slab>({
+            id: `pieces-slabs-${i}`, data, mesh: (i === 0 ? SLAB : SLAB_MURAL[i - 1]) as any,
+            getPosition: (d) => [d.pos[0], d.pos[1], 0], getOrientation: (d) => [0, d.yaw, 0],
+            getScale: [1, Math.min(ss, 3), ss], getColor: (d) => tint(d.p), material: false,
+            pickable: true, autoHighlight: true, highlightColor: [255, 240, 200, 70],
+            updateTriggers: { getColor: [selected, version, dark, chosen.size] },
+          }));
+        });
       }
       if (route.length && origin) {
         const o = origin;
@@ -286,19 +351,10 @@ export default function createPiecesLayer(): LayerController {
           updateTriggers: { getPosition: version, getText: version },
         } as any));
       }
-      layers.push(new IconLayer<WallPiece>({
-        id: 'pieces-icons', data: pieces,
-        getPosition: (p) => [p.lon, p.lat, p.kind === 'tower' ? 10 : 4],
-        getIcon: (p) => (p.kind === 'tower' ? ICONS.tower : ICONS.piece) as any,
-        getSize: (p) => (`piece:${p.id}` === selected ? 34 : chosen.has(p.id) ? 28 : p.lengthM >= 50 || p.kind === 'tower' ? 24 : 19), sizeUnits: 'pixels',
-        pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 120],
-        opacity: smooth((z - 10.5) / 0.6), parameters: ON_TOP as any,
-        updateTriggers: { getSize: [selected, version] },
-      }));
       if (z >= 14.5) {
         layers.push(new TextLayer<WallPiece>({
-          id: 'pieces-labels', data: pieces, getPosition: (p) => [p.lon, p.lat, 6], getText: (p) => p.name,
-          getSize: 11.5, sizeUnits: 'pixels', getPixelOffset: [0, -18], getColor: dark ? [225, 228, 234, 245] : [40, 44, 54, 255],
+          id: 'pieces-labels', data: pieces, getPosition: (p) => [p.lon, p.lat, (p.kind === 'tower' ? TOWER_H * (detail ? Math.max(1, ss * 0.6) : ms * 0.55) : SLAB_H * (detail ? ss : ms)) + 2], getText: (p) => p.name,
+          getSize: 11.5, sizeUnits: 'pixels', getPixelOffset: [0, -6], getColor: dark ? [225, 228, 234, 245] : [40, 44, 54, 255],
           fontFamily: FONT, fontWeight: 650, characterSet: 'auto', getTextAnchor: 'middle', getAlignmentBaseline: 'bottom',
           outlineWidth: 2, outlineColor: dark ? [8, 10, 18, 230] : [255, 255, 255, 240], fontSettings: { sdf: true, buffer: 4 },
           opacity: smooth((z - 14.5) / 0.5), parameters: ON_TOP as any,
@@ -308,7 +364,8 @@ export default function createPiecesLayer(): LayerController {
     },
     select(info: PickingInfo): Selection | null {
       const id = info.layer?.id;
-      if (id === 'pieces-icons' && info.object) return pieceSelection(info.object as WallPiece);
+      if (id?.startsWith('pieces-row-') && info.object) return pieceSelection(info.object as WallPiece);
+      if (id?.startsWith('pieces-slabs-') && info.object) return pieceSelection((info.object as Slab).p);
       if (id === 'pieces-lines' && info.object) return pieceSelection((info.object as { p: WallPiece }).p);
       return null;
     },

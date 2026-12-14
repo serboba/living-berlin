@@ -3,8 +3,8 @@
 // ALKIS Ortsteile, grouped into the pre-2001 boroughs the sector boundaries followed. Off by default; part of the
 // "Divided Berlin" view (ui/divided.ts).
 // Look: flat, muted fills on the ground (under buildings and vehicles), a thin border per sector, faint old-borough
-// boundaries from z11.5, large letter-spaced sector labels at z9.5–13.5 ("AMERICAN SECTOR", "SECTEUR FRANÇAIS",
-// "СОВЕТСКИЙ СЕКТОР"), old-borough names from z12. Crossings: white diamonds with a dark rim and names from z12.
+// boundaries from z11.5, large letter-spaced sector labels at z9.2–14 ("AMERICAN SECTOR", "SECTEUR FRANÇAIS",
+// "СОВЕТСКИЙ СЕКТОР"), old-borough names from z11.8. Crossings: white dots with a dark rim and names from z11.8.
 import { PathLayer, ScatterplotLayer, SolidPolygonLayer, TextLayer } from '@deck.gl/layers';
 import { PathStyleExtension } from '@deck.gl/extensions';
 import type { Layer, PickingInfo } from '@deck.gl/core';
@@ -13,7 +13,7 @@ import type { LayerController, LayerMeta, NearbyItem, Selection } from '../../co
 import type { WallData } from '../../../../server/src/feeds/berlin-wall.ts';
 import type { Crossing, DividedData, OldDistrict, Sector, SectorId } from '../../../../server/src/feeds/_sectors.ts';
 import { FONT, NO_DEPTH, ON_TOP, hex, isDark, smooth, type Api, type RGB, type RGBA } from './_city.ts';
-import { wallData } from './_wall-data.ts';
+import { wallData, wallShared } from './_wall-data.ts';
 import { dividedView } from '../../ui/divided.ts';
 
 /** Muted sector colours (day, night): blue-grey US, sage UK, dusty violet France, brick Soviet. */
@@ -106,7 +106,7 @@ export default function createSectorsLayer(): LayerController {
     fields.push(['Source', 'Boundaries: Geoportal Berlin, ALKIS Ortsteile (dl-de/zero-2.0)' + (about ? '; text: Wikipedia (CC BY-SA 4.0)' : '')]);
     return {
       kind: 'other', key: `sector:${s.id}`, title: s.name, subtitle: `${s.power} · ${s.held}`,
-      color: hex(SECTOR_COL[s.id].night), fields, basis: 'scheduled', position: () => at,
+      color: hex(SECTOR_COL[s.id].night), fields, position: () => at,
       actions: [{ label: 'Divided Berlin view', get pressed() { return dividedView.active(); }, run: () => dividedView.toggle() }],
     };
   }
@@ -119,7 +119,7 @@ export default function createSectorsLayer(): LayerController {
     if (c.wiki) fields.push(['Wikipedia', prettyUrl(c.wiki)]);
     fields.push(['Source', 'Facts: Wikipedia, “Berlin border crossings” (CC BY-SA 4.0); position: ' + (c.posSource.startsWith('Wikidata') ? 'Wikidata (CC0)' : 'OpenStreetMap (ODbL) and Geoportal Berlin')]);
     return {
-      kind: 'other', key: `crossing:${c.id}`, title: c.name, subtitle: 'Border crossing, 1961–1989', color: '#ffffff', fields, basis: 'scheduled',
+      kind: 'other', key: `crossing:${c.id}`, title: c.name, subtitle: 'Border crossing, 1961–1989', color: '#ffffff', fields,
       position: () => [c.lon, c.lat],
     };
   }
@@ -131,7 +131,7 @@ export default function createSectorsLayer(): LayerController {
     group: 'City',
     visible: false,
     start(m) { map = m; if (ctrl.visible) load(); },
-    setVisible(v) { ctrl.visible = v; if (v) load(); },
+    setVisible(v) { ctrl.visible = v; wallShared.sectorsVisible = v; if (v) load(); },
     meta: () => meta,
     deckLayers(nowMs) {
       if (!data || !ctrl.visible || !map) return [];
@@ -163,7 +163,7 @@ export default function createSectorsLayer(): LayerController {
         layers.push(new TextLayer<Sector>({
           id: 'sectors-labels', data: data.sectors,
           getPosition: (s: Sector) => s.at, getText: (s: Sector) => s.label,
-          getSize: Math.max(13, Math.min(28, 13 + (z - 10) * 5.5)), sizeUnits: 'pixels',
+          getSize: Math.max(17, Math.min(30, 18 + (z - 10) * 5)), sizeUnits: 'pixels',
           getColor: (s: Sector) => [...(dark ? col(s.id, true) : col(s.id, false).map((v) => v * 0.8) as RGB), 235] as RGBA,
           fontFamily: FONT, fontWeight: 700, characterSet: 'auto', getTextAnchor: 'middle', getAlignmentBaseline: 'center',
           outlineWidth: 3, outlineColor: dark ? [8, 10, 18, 220] : [255, 255, 255, 230], fontSettings: { sdf: true, buffer: 6 },
