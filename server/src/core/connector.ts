@@ -1,7 +1,7 @@
 // Connector contract (CLAUDE.md §3) and the runner that polls each one on its own interval.
 // One connector failing never affects the others: its layer keeps the last good data and is marked stale.
 
-export const USER_AGENT = 'living-berlin/0.1 (+https://github.com/serboba/berlin-experimental)';
+export const USER_AGENT = 'living-berlin/0.1 (+https://github.com/serboba/living-berlin)';
 
 export interface Connector<T = unknown> {
   id: string; // e.g. "vbb-gtfsrt"

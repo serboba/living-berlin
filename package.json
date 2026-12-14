@@ -16,14 +16,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/serboba/berlin-experimental.git"
+    "url": "git+https://github.com/serboba/living-berlin.git"
   },
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/serboba/berlin-experimental/issues"
+    "url": "https://github.com/serboba/living-berlin/issues"
   },
-  "homepage": "https://github.com/serboba/berlin-experimental#readme",
+  "homepage": "https://github.com/serboba/living-berlin#readme",
   "dependencies": {
     "gtfs-realtime-bindings": "^2.2.0",
     "opening_hours": "^3.16.0",

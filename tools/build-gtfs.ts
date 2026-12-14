@@ -16,7 +16,7 @@ import { inBerlin, toXY } from '../shared/geo.ts';
 import { modeOf, MODE_COLORS, type TransitIndex } from '../shared/transit.ts';
 
 export const GTFS_URL = 'https://unternehmen.vbb.de/fileadmin/user_upload/VBB/Dokumente/API-Datensaetze/gtfs-mastscharf/GTFS.zip';
-export const USER_AGENT = 'living-berlin/0.1 (+https://github.com/serboba/berlin-experimental)';
+export const USER_AGENT = 'living-berlin/0.1 (+https://github.com/serboba/living-berlin)';
 
 function parseCsvLine(line: string): string[] {
   const out: string[] = [];
