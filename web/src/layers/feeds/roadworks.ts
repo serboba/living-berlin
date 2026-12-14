@@ -31,9 +31,9 @@ const KX = Math.cos((52.52 * Math.PI) / 180) * 111_320;
 const KY = 110_574;
 
 const C_FULL: RGB = [255, 48, 64];
-const C_DIR: RGB = [255, 96, 52];
-const C_WORKS: RGB = [255, 150, 30];
-const C_HAZARD: RGB = [255, 204, 0];
+const C_DIR: RGB = [236, 72, 153]; // pink: distinct from the warm road colours
+const C_WORKS: RGB = [255, 112, 16]; // deep orange
+const C_HAZARD: RGB = [168, 85, 247]; // violet: yellow vanished on the amber roads
 const hex = (c: number[]) => '#' + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
 
 function style(e: RoadEvent): { rgb: RGB; h: number; label: string } {
