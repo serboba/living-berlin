@@ -9,7 +9,6 @@
 import type maplibregl from 'maplibre-gl';
 
 const MAX_DPR = 2;
-const PIXEL_BUDGET = 4.2e6;
 const STEPS = [2, 1.75, 1.5, 1.25, 1];
 const SLOW_MS = 24;
 const FAST_MS = 17.5;
@@ -22,10 +21,9 @@ const pinned = (() => {
 /** The pixel ratio to create the map with. */
 export function initialPixelRatio(): number {
   if (pinned) return pinned;
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-  const css = Math.max(1, window.innerWidth * window.innerHeight);
-  const budget = Math.sqrt(PIXEL_BUDGET / css);
-  return Math.max(1, Math.min(dpr, Math.round(budget * 20) / 20));
+  // the device's ratio, capped at 2 (phones report 3; 3x costs a lot and looks the same). No pixel budget: deck and
+  // MapLibre must agree exactly, and a fractional ratio blurs text and lines.
+  return Math.min(window.devicePixelRatio || 1, MAX_DPR);
 }
 
 /** Watch frame times and lower (or restore) the map's pixel ratio. */

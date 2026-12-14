@@ -16,7 +16,7 @@ import { TREE_GRID, TreeGroup, decodeTile, tileKey, treeAt, type TreeIndex, type
 const ID = 'trees';
 const BASE = '/data/trees';
 const MIN_Z = 13.8; // trees appear (fade in to 14.2)
-const TRUNK_Z = 14.6; // trunks are sub-pixel below this
+const TRUNK_Z = 14.2; // trunks are sub-pixel below this
 const MAX_CACHED = 64;
 const MAX_PARALLEL = 4;
 const GREEN = '#5fae6b';
@@ -338,12 +338,13 @@ export default function createTreesLayer(): LayerController {
       const out: Layer[] = [];
       let count = 0;
       const shown = wanted.map((k) => tiles.get(k)).filter((t): t is Tile => !!t);
-      if (z >= TRUNK_Z) for (const t of shown.slice(0, NEAR_TILES)) {
+      // every shown tile gets its trunks: crowns start ~30 % up the tree, so a crown without its trunk floats
+      if (z >= TRUNK_Z) shown.forEach((t, rank) => {
         out.push(new SimpleMeshLayer({
           id: `trees-trunk-${t.key}`, mesh: TRUNK_MESH as any, data: partData(t.trunks, light) as any,
-          material: false, opacity: fade, pickable: true, onHover,
+          material: false, opacity: fade, pickable: rank < NEAR_TILES, onHover,
         }));
-      }
+      });
       shown.forEach((t, rank) => {
         count += t.t.count;
         const near = rank < NEAR_TILES, hi = near && z >= LOD_Z;

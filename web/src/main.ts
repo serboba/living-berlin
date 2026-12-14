@@ -21,7 +21,7 @@ import { attachFarBuildings, FAR_LAYER } from './map/far-buildings.ts';
 import { landmark3dAt } from './layers/feeds/landmarks3d.ts';
 import { parseCameraHash, syncCameraHash } from './ui/permalink.ts';
 import { ambientActive } from './ui/ambient.ts';
-import { adaptPixelRatio, initialPixelRatio } from './map/quality.ts';
+import { initialPixelRatio } from './map/quality.ts';
 import { layerPrefs } from './core/layer-prefs.ts';
 import { budgetHoverPicking } from './map/hover.ts';
 
@@ -55,14 +55,14 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true },
   hash: false, // our own #lat,lon,zoom,bearing,pitch (syncCameraHash below) instead of MapLibre's #zoom/lat/lon
   // Phones report DPR 3: rendering 3D buildings + deck layers at 3x is the biggest per-frame cost; 2x looks the same.
-  // Also capped at a pixel budget, and lowered at runtime while frames are slow (map/quality.ts).
+  // MapLibre and the interleaved deck overlay must render at the same ratio: deck follows devicePixelRatio, so a
+  // lower map ratio (an adaptive or budgeted one) makes deck's trees, buildings and vehicles drift off the base map.
   pixelRatio: initialPixelRatio(),
 });
 
 (window as any).__map = map;
-adaptPixelRatio(map);
 attachFarBuildings(map); // city-wide far skyline below z13 (map/far-buildings.ts)
-const overlay = new MapboxOverlay({ interleaved: true, layers: [], pickingRadius: 12, onClick: onPick, getCursor: ({ isHovering }) => (isHovering ? 'pointer' : 'grab') });
+const overlay = new MapboxOverlay({ interleaved: true, useDevicePixels: initialPixelRatio(), layers: [], pickingRadius: 12, onClick: onPick, getCursor: ({ isHovering }) => (isHovering ? 'pointer' : 'grab') });
 map.addControl(overlay as unknown as maplibregl.IControl);
 budgetHoverPicking(overlay, map); // hover picks: none while the camera moves, at most ~11/s (map/hover.ts)
 // Debug/test hook (used by headless checks): picking and controllers.
