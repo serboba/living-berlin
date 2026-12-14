@@ -106,22 +106,24 @@ function veil(): THREE.Mesh {
   return m;
 }
 
-/** A soft halo around every transit vehicle (and a ring around the selected one). */
+/** A crisp marker for every transit vehicle (the selected one a little bigger and brighter). */
 function halos(cap: number) {
   const g = new THREE.BufferGeometry();
   for (const [k, n] of [['position', 3], ['col', 4]] as const) { const a = new THREE.BufferAttribute(new Float32Array(cap * n), n); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
   const p = new THREE.Points(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: true, blending: THREE.NormalBlending, uniforms: { ...U, uSize: { value: 1 }, uCore: { value: 0 } },
-    vertexShader: 'attribute vec4 col; uniform float uSize; varying vec4 vC; void main(){ vC=col; vec4 mv=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mv; gl_Position.z-=.004*gl_Position.w; gl_PointSize=col.a>1.5?uSize*2.4:uSize*(col.a>.75?1.:.7); }',
+    vertexShader: 'attribute vec4 col; uniform float uSize; varying vec4 vC; void main(){ vC=col; vec4 mv=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mv; gl_Position.z-=.004*gl_Position.w; gl_PointSize=col.a>1.5?uSize*1.35:uSize*(col.a>.75?1.:.8); }',
+    // a crisp marker: a disc in the line colour with a white rim and only a faint glow around it (the old soft blobs
+    // read as blurry); close up, where the 3D trains are big enough, it fades to a faint glow under the model
     fragmentShader: /* glsl */ `precision highp float; uniform float uLamps,uTime,uCore; varying vec4 vC; void main(){
       vec2 q=gl_PointCoord*2.-1.; float d=length(q); if(d>1.) discard;
-      float k=vC.a>1.5?1.:vC.a; float h=exp(-d*d*3.2)*(.6+.35*uLamps)*k;
-      if(vC.a>1.5) h=min(1.,h*1.3); // selected: only a slightly stronger glow, no ring
-      vec3 c=vC.rgb*(1.25+uLamps*1.2);
-      // at mid zoom, where the models are small, a solid dot in the line colour with a white rim (as the classic app)
-      float R=vC.a>1.5?.1:.2, aa=fwidth(d)*1.2, dot=(1.-smoothstep(R-aa,R+aa,d))*uCore, rim=(1.-smoothstep(R+.07-aa,R+.07+aa,d))*uCore;
-      c=mix(c,vec3(1.),rim*(1.-dot)); c=mix(c,vC.rgb*(1.1+uLamps*.8),dot);
-      gl_FragColor=vec4(c,max(min(1.,h),rim)); }`,
+      bool sel=vC.a>1.5; float k=sel?1.:vC.a, aa=fwidth(d)*1.3, R=sel?.5:.44;
+      float dot=1.-smoothstep(R-aa,R+aa,d), rim=1.-smoothstep(R+.14-aa,R+.14+aa,d);
+      float glow=exp(-d*d*7.)*(.22+.35*uLamps)*(sel?1.6:1.);
+      vec3 col=vC.rgb*(1.02+uLamps*.55);
+      vec3 c=mix(mix(col,vec3(1.),rim*(1.-dot)*uCore),col,dot*uCore);
+      float a=max(rim*uCore*(sel?1.:.96),glow);
+      gl_FragColor=vec4(c,min(1.,a)*k); }`,
   }));
   p.frustumCulled = false; p.renderOrder = 47; p.matrixAutoUpdate = false;
   return p;
@@ -285,7 +287,7 @@ export class TransitMap {
     }
     for (const a of [P, C]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = n > 0; }
     g.setDrawRange(0, n);
-    const m = this.halo.material as THREE.ShaderMaterial; m.uniforms.uCore.value = smooth(0.9, 1.8, mpp) * (1 - smooth(7, 11, mpp)); m.uniforms.uSize.value = Math.max(16, Math.min(48, 34 / Math.sqrt(Math.max(0.2, mpp)) + 14)) * Math.min(2, devicePixelRatio);
+    const m = this.halo.material as THREE.ShaderMaterial; m.uniforms.uCore.value = smooth(0.55, 1.1, mpp); m.uniforms.uSize.value = Math.max(12, Math.min(20, 9 + 6 / Math.sqrt(Math.max(0.2, mpp)))) * Math.min(2, devicePixelRatio);
   }
 
   // ---------------------------------------------------------------- badges, stations, stops (DOM)
