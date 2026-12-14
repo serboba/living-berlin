@@ -377,6 +377,7 @@ export default function createTrafficLayer(): LayerController {
   let liveRaw: TrafficLive | null = null; // last good values (aligned with `net` if live.net === net.builtAt)
   let glow: number[] = []; // section indices drawn, free flow first so jams end up on top
   let glowKey = '';
+  let hotList: { src: number[]; at: number; ids: number[] } | null = null; // jammed sections, cached (stable data array)
   let selSeg = -1;
   let dark = false, darkAt = 0;
   /** Live values usable for colours and speeds: fresh and aligned with the loaded network. */
@@ -700,7 +701,9 @@ export default function createTrafficLayer(): LayerController {
         updateTriggers: { getColor: [live.at, dark], getWidth: live.at },
       }));
       // bright core on slow / jammed / closed sections, so trouble reads from far away
-      const hot = ids.filter((i) => live.los[i] !== '3' && live.los[i] !== '2');
+      // a stable array: a fresh one every frame made deck.gl re-tessellate every jammed path every frame
+      if (!hotList || hotList.src !== ids || hotList.at !== live.at) hotList = { src: ids, at: live.at, ids: ids.filter((i) => live.los[i] !== '3' && live.los[i] !== '2') };
+      const hot = hotList.ids;
       if (hot.length) out.push(new PathLayer<number>({
         id: 'traffic-los-core', data: hot,
         getPath: (i) => N.draw[i] as any,
@@ -770,7 +773,9 @@ export default function createTrafficLayer(): LayerController {
     label: 'Traffic',
     color: '#c8b89a',
     group: 'Move',
-    visible: true,
+    // Off by default (perf pass, Dec 2026): the city-wide section glow (~18k paths, additive at night) plus up to
+    // 2,200 simulated cars is one of the heavier layers; one tap in Layers turns it on, and that choice is remembered.
+    visible: false,
     start(m) {
       map = m;
       m.on('moveend', () => schedule(350));

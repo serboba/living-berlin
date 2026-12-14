@@ -24,6 +24,13 @@ type E = ExpressionSpecification;
 export const farOpacity = (k = 1): E =>
   ['interpolate', ['linear'], ['zoom'], FAR_ZOOM.min, 0, FAR_ZOOM.in, k, FAR_ZOOM.out, k, FAR_ZOOM.max, 0] as E;
 
+/** Zoomed out, only footprints that can show (≳ 1 px) or stand tall: below z13 the many small buildings are
+ *  sub-pixel but were most of the skyline's triangles (2.4 M at z11, ~70 % of the whole frame; perf pass, Dec 2026).
+ *  Thresholds in m² by tile zoom (at z11 one pixel is ~47 m, so a 2,000 m² block is ~1 px); anything ≥ 25 m tall always stays. */
+const TALL = ['>=', ['get', 'render_height'], 25];
+const bigger = (m2: number) => ['any', TALL, ['>=', ['get', 'area'], m2]];
+export const FAR_FILTER = ['step', ['zoom'], bigger(4000), 11, bigger(2000), 12, bigger(600), 13, true] as unknown as maplibregl.FilterSpecification;
+
 /** Empty until the data is loaded (setData); maxzoom 13 then overzoomed (geojson-vt simplifies per zoom below, and
  *  drops polygons below its tolerance, so the zoomed-out city costs far fewer triangles). */
 export const farSource = (): GeoJSONSourceSpecification => ({
@@ -37,7 +44,7 @@ export const farSource = (): GeoJSONSourceSpecification => ({
 /** The layer spec; `color`/`pattern` are the detailed buildings' expressions (buildingColor / buildingPattern). */
 export function farBuildingLayer(color: E, pattern?: E): LayerSpecification {
   return {
-    id: FAR_LAYER, type: 'fill-extrusion', source: FAR_SRC, minzoom: FAR_ZOOM.min, maxzoom: FAR_ZOOM.max,
+    id: FAR_LAYER, type: 'fill-extrusion', source: FAR_SRC, minzoom: FAR_ZOOM.min, maxzoom: FAR_ZOOM.max, filter: FAR_FILTER,
     paint: {
       'fill-extrusion-color': color,
       ...(pattern ? { 'fill-extrusion-pattern': pattern } : {}),
@@ -64,11 +71,17 @@ async function load(): Promise<ReturnType<typeof farToGeoJSON> | null> {
   }
 }
 
+/** The far skyline's features once loaded (the same object every time), or null before. Use this instead of
+ *  `GeoJSONSource.getData()`, which copies all ~65k features back from the worker on every call. */
+let loaded: ReturnType<typeof farToGeoJSON> | null = null;
+export const farFeatures = () => loaded;
+
 /** Fill the far source (after each style load) once the map is idle, or at once if the view is zoomed out. */
 export function attachFarBuildings(map: maplibregl.Map): void {
   const fill = () => {
     data ??= load();
     void data.then((fc) => {
+      loaded = fc;
       const src = map.getSource(FAR_SRC) as maplibregl.GeoJSONSource | undefined;
       if (fc && src) src.setData(fc as GeoJSON.FeatureCollection);
     });
@@ -91,7 +104,7 @@ export function attachFarBuildings(map: maplibregl.Map): void {
  *  buildings, like the LoD2 pilot in layers/feeds/buildings3d.ts); null shows them all again. */
 export function setFarHiddenArea(map: maplibregl.Map, bbox: [number, number, number, number] | null): void {
   if (!map.getLayer(FAR_LAYER)) return;
-  if (!bbox) { map.setFilter(FAR_LAYER, null); return; }
+  if (!bbox) { map.setFilter(FAR_LAYER, FAR_FILTER); return; }
   const [w, s, e, n] = bbox;
-  map.setFilter(FAR_LAYER, ['!', ['within', { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] }]] as maplibregl.FilterSpecification);
+  map.setFilter(FAR_LAYER, ['all', FAR_FILTER, ['!', ['within', { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] }]]] as maplibregl.FilterSpecification);
 }

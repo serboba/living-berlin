@@ -194,6 +194,22 @@ const carShade = (nose: boolean) => (k: number, j: number) => {
 const CAB_MESH = loft(carStations(true), PROFILE, carShade(true), 0.45, 0.4);
 /** Middle car / trailer section. */
 const MID_MESH = loft(carStations(false), PROFILE, carShade(false), 0.3, 0.3);
+// Low-detail cars: the same silhouette and colour bands without the window pillars and door seams (cab 96, middle
+// car 48 triangles instead of ~410 / ~360). Used zoomed out (cars are a few pixels long; they are drawn at a minimum
+// on-screen size) and always for the faint x-ray ghost. With ~1,300 cabs and ~1,500 middle cars city-wide, the full
+// meshes plus their ghosts were ~2.1 M triangles a frame, the largest single cost on the map (perf pass, Dec 2026).
+const carStationsLo = (nose: boolean) => (nose
+  ? [{ x: -0.5, sy: 1, sz: 1 }, { x: 0.43, sy: 1, sz: 1 }, { x: 0.47, sy: 0.97, sz: 0.93 }, { x: 0.5, sy: 0.86, sz: 0.74 }]
+  : [{ x: -0.5, sy: 1, sz: 1 }, { x: 0.5, sy: 1, sz: 1 }]);
+const carShadeLo = (nose: boolean) => (k: number, j: number) => {
+  const part = PART[j];
+  if (nose && k >= 1) return part === 3 || part === 4 ? 0.18 : part === 5 ? 0.8 : PART_SHADE[part]; // windscreen
+  return PART_SHADE[part];
+};
+const CAB_LO = loft(carStationsLo(true), PROFILE, carShadeLo(true), 0.45, 0.4);
+const MID_LO = loft(carStationsLo(false), PROFILE, carShadeLo(false), 0.3, 0.3);
+/** Full car meshes from this zoom. */
+const CAR_DETAIL_Z = 15;
 
 const PLATE_MESH = prism([{ z: 0, sx: 1, sy: 1, shade: 1 }, { z: 1, sx: 1, sy: 1, shade: 0 }], 1, 0.03, 0.5);
 
@@ -237,6 +253,7 @@ interface Veh {
   hx: number; hy: number; // displayed head position
   carF?: number; carPad?: number; carMp?: [number, number, number, number, number, number, number];
   x: number; y: number; ang: number; shown: boolean; // last displayed state
+  inView?: boolean; // near the view this frame (cars are only built and drawn for these)
 }
 
 interface Trail { path: number[]; ts: number[]; color: RGBA; w: number }
@@ -304,6 +321,13 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
   let carBody = new Uint8Array(0);
   let carGhost = new Uint8Array(0);
   let carPlate = new Uint8Array(0);
+  // the cars in view (view culling), compacted per frame in the same order (cabs first): what the layers draw.
+  // drawCar[slot] = car index c. Cars off screen cost nothing on the GPU (city-wide there are ~2,800 cars, at z15
+  // only a few hundred are in view).
+  let nCabsDraw = 0, nCarsDraw = 0;
+  let drawCar = new Int32Array(0);
+  let dPos = new Float32Array(0), dMat = new Float32Array(0), dPlatePos = new Float32Array(0), dPlateMat = new Float32Array(0);
+  let dBody = new Uint8Array(0), dGhost = new Uint8Array(0), dPlate = new Uint8Array(0);
   let colorsDirty = true;
 
   let focus: FocusId = 'all';
@@ -584,6 +608,14 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     const mpp = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom); // metres per CSS pixel
     const pulse = 0.5 + 0.5 * Math.sin(nowMs / 220);
     if (colorsDirty) fillColors();
+    // view box with a generous margin (long trains, turning, the camera moving before the next frame): cars outside
+    // it are neither built nor drawn (see cullCars)
+    let vw = -Infinity, ve = Infinity, vs = -Infinity, vn = Infinity;
+    if (map) {
+      const b = map.getBounds();
+      const mx = Math.max(0.01, (b.getEast() - b.getWest()) * 0.15), my = Math.max(0.006, (b.getNorth() - b.getSouth()) * 0.15);
+      vw = b.getWest() - mx; ve = b.getEast() + mx; vs = b.getSouth() - my; vn = b.getNorth() + my;
+    }
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
       const f = Math.min(1.5, Math.max(0, (now - v.t0) / (v.t1 - v.t0)));
@@ -624,11 +656,12 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       if (focusModes) glowRadius[i] = Math.min(24, Math.max(10, (0.5 * v.len * kx) / mpp + 4)) * appear;
       pos[i * 3] = v.x - ORIGIN[0]; pos[i * 3 + 1] = v.y - ORIGIN[1]; pos[i * 3 + 2] = s.z;
       v.pt = pt;
+      v.inView = (v.x >= vw && v.x <= ve && v.y >= vs && v.y <= vn) || sel;
     }
     // cars
     for (let c = 0; c < nCars; c++) {
       const v = list[carVeh[c]];
-      if (!v.pt || !v.carMp) continue;
+      if (!v.pt || !v.carMp || !v.inView) continue;
       const k = carNo[c];
       let front = v.carF!;
       for (let j = 0; j < k; j++) front -= v.cons.lens[j] + v.cons.gap;
@@ -655,7 +688,32 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
       carPos[c * 3] = cx - ORIGIN[0]; carPos[c * 3 + 1] = cy - ORIGIN[1]; carPos[c * 3 + 2] = z;
       carPlatePos[c * 3] = cx - ORIGIN[0]; carPlatePos[c * 3 + 1] = cy - ORIGIN[1]; carPlatePos[c * 3 + 2] = 0.05;
     }
+    cullCars();
     return { now, zoom, mpp };
+  }
+
+  /** Compact the cars whose vehicle is in (or near) the view into the d* buffers. */
+  function cullCars() {
+    if (drawCar.length < nCars) {
+      const cap = carVeh.length;
+      drawCar = new Int32Array(cap);
+      dPos = new Float32Array(cap * 3); dMat = new Float32Array(cap * 12); dPlatePos = new Float32Array(cap * 3); dPlateMat = new Float32Array(cap * 12);
+      dBody = new Uint8Array(cap * 4); dGhost = new Uint8Array(cap * 4); dPlate = new Uint8Array(cap * 4);
+    }
+    let k = 0;
+    for (let c = 0; c < nCars; c++) {
+      if (c === nCabs) nCabsDraw = k;
+      const v = list[carVeh[c]];
+      if (!v.inView) continue;
+      drawCar[k] = c;
+      // plain copies (subarray() would allocate 7 views per car per frame)
+      for (let j = 0; j < 3; j++) { dPos[k * 3 + j] = carPos[c * 3 + j]; dPlatePos[k * 3 + j] = carPlatePos[c * 3 + j]; }
+      for (let j = 0; j < 12; j++) { dMat[k * 12 + j] = carMat[c * 12 + j]; dPlateMat[k * 12 + j] = carPlateMat[c * 12 + j]; }
+      for (let j = 0; j < 4; j++) { dBody[k * 4 + j] = carBody[c * 4 + j]; dGhost[k * 4 + j] = carGhost[c * 4 + j]; dPlate[k * 4 + j] = carPlate[c * 4 + j]; }
+      k++;
+    }
+    if (nCabs >= nCars) nCabsDraw = k;
+    nCarsDraw = k;
   }
 
   // ---------- layers ----------
@@ -953,19 +1011,20 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     } }) as any;
     out.push(new SimpleMeshLayer({
       id: 'transit-halo', mesh: PLATE_MESH as any, ...LOCAL,
-      data: cars(0, nCars, carPlateMat, carPlatePos, carPlate),
+      data: cars(0, nCarsDraw, dPlateMat, dPlatePos, dPlate),
       material: false, pickable: true,
       parameters: focused ? ON_TOP : NO_DEPTH_WRITE,
     }));
     // cabs and middle cars are separate meshes over one shared buffer (cabs first)
-    const kinds = [['cab', CAB_MESH, 0, nCabs], ['mid', MID_MESH, nCabs, nCars]] as const;
+    const lo = zoom < CAR_DETAIL_Z;
+    const kinds = [['cab', lo ? CAB_LO : CAB_MESH, 0, nCabsDraw, CAB_LO], ['mid', lo ? MID_LO : MID_MESH, nCabsDraw, nCarsDraw, MID_LO]] as const;
     // x-ray ghost: a faint copy drawn through buildings so vehicles never vanish completely at high pitch
-    if (opts.ghost !== false && !focused) for (const [k, mesh, a, b] of kinds) if (b > a) out.push(new SimpleMeshLayer({
-      id: `transit-ghost-${k}`, mesh: mesh as any, ...LOCAL, data: cars(a, b, carMat, carPos, carGhost),
+    if (opts.ghost !== false && !focused) for (const [k, , a, b, ghostMesh] of kinds) if (b > a) out.push(new SimpleMeshLayer({
+      id: `transit-ghost-${k}`, mesh: ghostMesh as any, ...LOCAL, data: cars(a, b, dMat, dPos, dGhost),
       material: false, parameters: XRAY,
     }));
     for (const [k, mesh, a, b] of kinds) if (b > a) out.push(new SimpleMeshLayer({
-      id: k === 'cab' ? 'transit-vehicles' : 'transit-vehicles-mid', mesh: mesh as any, ...LOCAL, data: cars(a, b, carMat, carPos, carBody),
+      id: k === 'cab' ? 'transit-vehicles' : 'transit-vehicles-mid', mesh: mesh as any, ...LOCAL, data: cars(a, b, dMat, dPos, dBody),
       material: false,
       pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90],
       ...(focused ? { parameters: XRAY } : {}),
@@ -1125,7 +1184,8 @@ export function createTransitLayer(opts: { network?: boolean; ghost?: boolean } 
     select(info: PickingInfo) {
       const id = info.layer?.id;
       if (id !== 'transit-vehicles' && id !== 'transit-vehicles-mid' && id !== 'transit-halo') return null;
-      const c = info.index + (id === 'transit-vehicles-mid' ? nCabs : 0);
+      const slot = info.index + (id === 'transit-vehicles-mid' ? nCabsDraw : 0);
+      const c = slot >= 0 && slot < nCarsDraw ? drawCar[slot] : -1;
       const v = c >= 0 && c < nCars ? list[carVeh[c]] : undefined;
       if (!v) return null;
       return makeSelection(v.key);

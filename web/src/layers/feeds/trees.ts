@@ -1,8 +1,8 @@
 // Trees: ~960k street and park trees from Baumbestand Berlin (Geoportal Berlin, dl-de/zero-2-0), as low-poly 3D trees.
 // Static data built by tools/build-trees.ts into /data/trees/ (index.json + gzip tiles of ~1.4 × 1.4 km, format in
 // shared/trees.ts). Only tiles near the view are fetched, from zoom ~14. Each tree is an instanced trunk plus a
-// round (broadleaf) or conical (conifer) crown, sized from its real height, crown diameter and trunk girth. Crown
-// colours follow the real date: bare, see-through twig crowns in winter, fresh green in spring, autumn colours.
+// round (broadleaf) or conical (conifer) crown, sized from its real height, crown diameter and trunk girth. Crowns are
+// green all year (summer colours, opaque; a slightly different shade per species and per tree), conifers darker.
 // Hover shows the species, a tap opens a card (species, botanical name, planting year, height).
 import { SimpleMeshLayer } from '@deck.gl/mesh-layers';
 import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
@@ -68,6 +68,8 @@ function roundMesh(n: number, bands: number[][]) {
 }
 const ROUND_MESH = roundMesh(7, [[0, 0], [0.3, 0.12], [0.5, 0.42], [0.46, 0.7], [0.27, 0.92], [0, 1]]);
 const ROUND_LO = roundMesh(5, [[0, 0], [0.44, 0.28], [0.44, 0.72], [0, 1]]);
+/** Farthest tiles: a 10-triangle bicone (trees there are a few pixels wide). */
+const ROUND_FAR = roundMesh(5, [[0, 0], [0.47, 0.45], [0, 1]]);
 /** Conifer crown: stacked 7-sided cones (tiers), diameter 1, z 0..1 (28 triangles; far LOD: one 5-sided cone, 10). */
 function coneMesh(n: number, tiers: [number, number, number][]) {
   const t: number[][] = [];
@@ -83,39 +85,18 @@ function coneMesh(n: number, tiers: [number, number, number][]) {
 const CONE_MESH = coneMesh(7, [[0.5, 0, 0.72], [0.36, 0.42, 1]]);
 const CONE_LO = coneMesh(5, [[0.5, 0, 1]]);
 const LOD_Z = 15.6; // simpler crowns below this zoom (they are a few pixels wide)
+/** Detail only near the camera: the nearest tiles (≈ 1.5–2 km around the centre) get trunks, full crowns and hover
+ *  picking; farther tiles are a few pixels per tree at any pitch, so they draw simple crowns and skip picking (every
+ *  pickable layer is re-drawn into deck.gl's picking buffer on each pointer move). */
+const NEAR_TILES = 4;
 
-// ---------- season ----------
-/** Colour + opacity of each crown group on a day of the year (interpolated between key days). */
-const SEASON: Record<'leaf' | 'larch', [number, RGBA][]> = {
-  // broadleaf: bare twigs (see-through brown-grey) → bud green → summer → autumn → bare
-  leaf: [[0, [150, 132, 116, 92]], [95, [150, 132, 116, 96]], [112, [150, 192, 92, 235]], [135, [96, 150, 70, 255]],
-    [245, [80, 128, 62, 255]], [275, [150, 148, 60, 255]], [295, [206, 136, 50, 245]], [315, [168, 104, 62, 190]],
-    [330, [150, 132, 116, 96]], [366, [150, 132, 116, 92]]],
-  // larch, dawn redwood: needles yellow then drop
-  larch: [[0, [140, 108, 80, 140]], [100, [140, 108, 80, 145]], [120, [150, 196, 108, 245]], [270, [104, 146, 78, 255]],
-    [295, [214, 160, 58, 250]], [320, [170, 120, 74, 170]], [366, [140, 108, 80, 140]]],
-};
+// ---------- colours ----------
+/** Summer crown colours all year (the user asked for green trees in every season). */
+const LEAF: RGBA = [84, 134, 64, 255];
+const LARCH: RGBA = [100, 146, 76, 255];
 const CONIFER: RGBA = [42, 86, 60, 255];
 const EVERGREEN: RGBA = [52, 98, 58, 255];
 const TRUNK: RGB = [96, 76, 62];
-
-function seasonColor(key: keyof typeof SEASON, day: number): RGBA {
-  const k = SEASON[key];
-  for (let i = 1; i < k.length; i++) {
-    if (day <= k[i][0]) {
-      const [d0, c0] = k[i - 1], [d1, c1] = k[i];
-      const f = (day - d0) / Math.max(1, d1 - d0);
-      return c0.map((v, j) => Math.round(v + (c1[j] - v) * f)) as RGBA;
-    }
-  }
-  return k[k.length - 1][1];
-}
-function berlinDayOfYear(now: Date): number {
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
-  const get = (t: string) => +(p.find((x) => x.type === t)?.value ?? 0);
-  return (Date.UTC(get('year'), get('month') - 1, get('day')) - Date.UTC(get('year'), 0, 1)) / 86_400_000;
-}
-const seasonName = (day: number) => (day < 80 || day >= 330 ? 'winter: broadleaf trees are bare' : day < 135 ? 'spring' : day < 266 ? 'summer' : 'autumn colours');
 
 // ---------- per-tile instance buffers ----------
 interface Part {
@@ -144,7 +125,7 @@ function dims(t: TreeTile, i: number, group: TreeGroup): [number, number, number
   return [h, d, r];
 }
 
-function buildTile(key: string, t: TreeTile, species: TreeIndex['species'], day: number): Tile {
+function buildTile(key: string, t: TreeTile, species: TreeIndex['species']): Tile {
   const n = t.count;
   const groupOf = (i: number) => (species[t.species[i]]?.[3] ?? TreeGroup.Unknown) as TreeGroup;
   const roundIdx: number[] = [], coneIdx: number[] = [];
@@ -152,7 +133,6 @@ function buildTile(key: string, t: TreeTile, species: TreeIndex['species'], day:
     const g = groupOf(i);
     (g === TreeGroup.Conifer || g === TreeGroup.DeciduousConifer ? coneIdx : roundIdx).push(i);
   }
-  const leaf = seasonColor('leaf', day), larch = seasonColor('larch', day);
   const alloc = (idx: number[]): Part => ({
     idx: Uint32Array.from(idx), n: idx.length, pos: new Float32Array(idx.length * 3), mat: new Float32Array(idx.length * 12),
     base: new Uint8Array(idx.length * 4), data: new Map(),
@@ -168,14 +148,12 @@ function buildTile(key: string, t: TreeTile, species: TreeIndex['species'], day:
       const [h, d] = dims(t, i, g);
       const base = conical ? h * 0.1 : Math.max(1.8, h * 0.3);
       const ch = h - base;
-      const bare = (g === TreeGroup.Deciduous || g === TreeGroup.Unknown) ? leaf[3] < 200 : g === TreeGroup.DeciduousConifer ? larch[3] < 200 : false;
-      // bare crowns: the trunk shows up into the crown like a main branch
-      trunkTop[i] = base + ch * (bare ? 0.55 : conical ? 0.25 : 0.3);
+      trunkTop[i] = base + ch * (conical ? 0.25 : 0.3);
       p.pos[k * 3] = lonOf(i); p.pos[k * 3 + 1] = latOf(i); p.pos[k * 3 + 2] = base;
       // a little variety in width
       const w = d * (0.92 + 0.16 * hash(i, 1));
       p.mat[k * 12] = w; p.mat[k * 12 + 4] = w * (0.9 + 0.2 * hash(i, 2)); p.mat[k * 12 + 8] = ch;
-      const c = g === TreeGroup.Conifer ? CONIFER : g === TreeGroup.Evergreen ? EVERGREEN : g === TreeGroup.DeciduousConifer ? larch : leaf;
+      const c = g === TreeGroup.Conifer ? CONIFER : g === TreeGroup.Evergreen ? EVERGREEN : g === TreeGroup.DeciduousConifer ? LARCH : LEAF;
       // per-species tint and per-tree jitter, so a street of lindens reads as one kind
       const sj = 0.9 + 0.2 * hash(t.species[i], 7), tj = 0.93 + 0.14 * hash(i, 3);
       for (let j = 0; j < 3; j++) p.base[k * 4 + j] = Math.min(255, c[j] * sj * tj);
@@ -199,7 +177,7 @@ function buildTile(key: string, t: TreeTile, species: TreeIndex['species'], day:
 function partData(p: Part, light: number): object {
   let d = p.data.get(light);
   if (!d) {
-    const k = 0.45 + 0.055 * light; // night: dark silhouettes; day: full colour
+    const k = 0.64 + 0.036 * light; // mild night dimming (0.64), so trees still read as green after dark
     const col = new Uint8Array(p.base.length);
     for (let i = 0; i < p.base.length; i += 4) {
       col[i] = p.base[i] * k; col[i + 1] = p.base[i + 1] * k; col[i + 2] = p.base[i + 2] * k; col[i + 3] = p.base[i + 3];
@@ -242,7 +220,6 @@ export default function createTreesLayer(): LayerController {
   const buildMs: number[] = []; // decode + instance buffers per tile, for the debug hook
   let hovered: { key: string; i: number } | null = null;
   let selected: { key: string; i: number } | null = null;
-  const day = berlinDayOfYear(new Date());
 
   async function loadIndex() {
     try {
@@ -265,7 +242,7 @@ export default function createTreesLayer(): LayerController {
       const bytes = await fetchBytes(`${BASE}/${key}.bin.gz?v=${encodeURIComponent(index.generated)}`);
       const t0 = performance.now();
       const t = decodeTile(bytes);
-      tiles.set(key, buildTile(key, t, index.species, day));
+      tiles.set(key, buildTile(key, t, index.species));
       buildMs.push(+(performance.now() - t0).toFixed(1));
       if (buildMs.length > 50) buildMs.shift();
       failed.delete(key);
@@ -359,32 +336,26 @@ export default function createTreesLayer(): LayerController {
       const fade = clamp01((z - MIN_Z) / 0.4);
       const light = Math.round(10 * themeFor(new Date(nowMs)).daylight);
       const out: Layer[] = [];
-      const leafAlpha = seasonColor('leaf', day)[3];
-      // see-through bare crowns: blended, no depth writes (so they don't hide each other or the trunks)
-      const bareParams = leafAlpha < 250 ? { depthWriteEnabled: false, blend: true, blendColorSrcFactor: 'src-alpha', blendColorDstFactor: 'one-minus-src-alpha', blendAlphaSrcFactor: 'one', blendAlphaDstFactor: 'one-minus-src-alpha' } : {};
       let count = 0;
       const shown = wanted.map((k) => tiles.get(k)).filter((t): t is Tile => !!t);
-      // trunks first, so translucent crowns blend over them
-      if (z >= TRUNK_Z) for (const t of shown) {
+      if (z >= TRUNK_Z) for (const t of shown.slice(0, NEAR_TILES)) {
         out.push(new SimpleMeshLayer({
           id: `trees-trunk-${t.key}`, mesh: TRUNK_MESH as any, data: partData(t.trunks, light) as any,
           material: false, opacity: fade, pickable: true, onHover,
         }));
       }
-      for (const t of shown) {
+      shown.forEach((t, rank) => {
         count += t.t.count;
+        const near = rank < NEAR_TILES, hi = near && z >= LOD_Z;
         if (t.cone.n) out.push(new SimpleMeshLayer({
-          id: `trees-cone-${t.key}`, mesh: (z < LOD_Z ? CONE_LO : CONE_MESH) as any, data: partData(t.cone, light) as any,
-          material: false, opacity: fade, pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90], onHover,
+          id: `trees-cone-${t.key}`, mesh: (hi ? CONE_MESH : CONE_LO) as any, data: partData(t.cone, light) as any,
+          material: false, opacity: fade, pickable: near, autoHighlight: near, highlightColor: [255, 255, 255, 90], onHover,
         }));
-      }
-      for (const t of shown) {
         if (t.round.n) out.push(new SimpleMeshLayer({
-          id: `trees-round-${t.key}`, mesh: (z < LOD_Z ? ROUND_LO : ROUND_MESH) as any, data: partData(t.round, light) as any,
-          material: false, opacity: fade, pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90], onHover,
-          parameters: bareParams as any,
+          id: `trees-round-${t.key}`, mesh: (hi ? ROUND_MESH : near ? ROUND_LO : ROUND_FAR) as any, data: partData(t.round, light) as any,
+          material: false, opacity: fade, pickable: near, autoHighlight: near, highlightColor: [255, 255, 255, 90], onHover,
         }));
-      }
+      });
       shownTrees = count;
       // selected tree: a ring on the ground; hovered tree: its species
       const ringFor = (s: { key: string; i: number } | null) => {
@@ -422,10 +393,10 @@ export default function createTreesLayer(): LayerController {
       const zoomedOut = !map || map.getZoom() < MIN_Z;
       return {
         updated: loadedAt, stale: false, error: null,
-        summary: zoomedOut ? `${fmtInt(index.total)} trees · zoom in to see them` : `${fmtInt(shownTrees)} trees in view · ${seasonName(day)}`,
+        summary: zoomedOut ? `${fmtInt(index.total)} trees · zoom in to see them` : `${fmtInt(shownTrees)} trees in view`,
         stats: { Trees: index.total },
         legend: [
-          { color: '#7a6a5c', label: day < 95 || day >= 325 ? 'Broadleaf (bare in winter)' : 'Broadleaf' },
+          { color: '#54863f', label: 'Broadleaf' },
           { color: '#2a563c', label: 'Conifer' },
         ],
       };

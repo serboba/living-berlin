@@ -19,6 +19,9 @@ import { applyFocus } from './map/focus.ts';
 import { attachFarBuildings } from './map/far-buildings.ts';
 import { parseCameraHash, syncCameraHash } from './ui/permalink.ts';
 import { ambientActive } from './ui/ambient.ts';
+import { adaptPixelRatio, initialPixelRatio } from './map/quality.ts';
+import { layerPrefs } from './core/layer-prefs.ts';
+import { budgetHoverPicking } from './map/hover.ts';
 
 const transit = createTransitLayer();
 const bikes = createBikesLayer();
@@ -50,13 +53,16 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true },
   hash: false, // our own #lat,lon,zoom,bearing,pitch (syncCameraHash below) instead of MapLibre's #zoom/lat/lon
   // Phones report DPR 3: rendering 3D buildings + deck layers at 3x is the biggest per-frame cost; 2x looks the same.
-  pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+  // Also capped at a pixel budget, and lowered at runtime while frames are slow (map/quality.ts).
+  pixelRatio: initialPixelRatio(),
 });
 
 (window as any).__map = map;
+adaptPixelRatio(map);
 attachFarBuildings(map); // city-wide far skyline below z13 (map/far-buildings.ts)
 const overlay = new MapboxOverlay({ interleaved: true, layers: [], pickingRadius: 12, onClick: onPick, getCursor: ({ isHovering }) => (isHovering ? 'pointer' : 'grab') });
 map.addControl(overlay as unknown as maplibregl.IControl);
+budgetHoverPicking(overlay, map); // hover picks: none while the camera moves, at most ~11/s (map/hover.ts)
 // Debug/test hook (used by headless checks): picking and controllers.
 (window as any).__lb = { overlay, controllers };
 
@@ -123,6 +129,9 @@ let started = false;
 map.on('load', () => {
   hud.setLoading(0.55, 'Connecting live feeds');
   controllers.forEach((c) => c.start(map));
+  // the user's own switches from earlier visits (core/layer-prefs.ts) win over the defaults
+  const prefs = layerPrefs();
+  for (const c of controllers) if (typeof prefs[c.id] === 'boolean' && prefs[c.id] !== c.visible) c.setVisible(prefs[c.id]);
   weather.start();
   started = true;
   // Hide the loader once transit has its first snapshot (or after a few seconds regardless).

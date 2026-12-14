@@ -100,7 +100,9 @@ export function buildLayers(p: Palette, windows = false): LayerSpecification[] {
     // the ground and courtyards and narrow streets darken like ambient occlusion. One cheap line layer, close up only.
     { id: 'building-ao', type: 'line', source: SRC, 'source-layer': 'building', minzoom: 14,
       filter: ['all', ['!', ['has', 'hide_3d']], ['<=', BASE, 0]],
-      layout: { visibility: 'visible', 'line-join': 'round' },
+      // miter joins (not round): a round join adds a fan of triangles at every footprint corner, ~2× the geometry
+      // of this blurred line for no visible difference (perf pass, Dec 2026)
+      layout: { visibility: 'visible', 'line-join': 'miter' },
       paint: {
         'line-color': p.ao,
         // ~8 m wide (4 m on the ground), in px by zoom

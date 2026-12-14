@@ -249,7 +249,8 @@ export function createRadarLayer(): LayerController & RadarTimeline {
     const step = () => {
       if (g !== gen || !data) return;
       const t0 = performance.now();
-      while (order.length && performance.now() - t0 < 30) {
+      // ~one frame (≤ 8 ms of work) per task, so a new radar set (every 5 min) never stalls the animation
+      while (order.length && performance.now() - t0 < 8) {
         const i = order.shift()!;
         if (!images[i]) images[i] = renderFrame(raw[i], data.width, data.height);
       }

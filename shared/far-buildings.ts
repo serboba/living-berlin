@@ -101,7 +101,8 @@ export function farToGeoJSON(data: { frame: FarFrame; buildings: FarBuilding[] }
   const features = data.buildings.map((b, i) => ({
     type: 'Feature' as const,
     id: i * 10 + 1, // like OpenMapTiles (osm_id*10 + type), the colour variant hash drops the last digit
-    properties: { render_height: b.height, render_min_height: b.minHeight },
+    // area: footprint m² (outer ring; x/y are metres), for the zoomed-out thinning filter in web/src/map/far-buildings.ts
+    properties: { render_height: b.height, render_min_height: b.minHeight, area: Math.round(Math.abs(ringArea(b.rings[0] ?? []))) },
     geometry: {
       type: 'Polygon' as const,
       coordinates: b.rings.map((r) => {

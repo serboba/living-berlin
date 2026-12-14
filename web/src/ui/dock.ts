@@ -4,6 +4,7 @@ import { h, setText, ago } from './dom.ts';
 import { icon } from './icons.ts';
 import { GROUPS, groupOf, hueOf, isPinned, onPinsChange, pinKey, togglePin, type Group } from './layerinfo.ts';
 import type { LayerController, LayerMeta } from '../core/types.ts';
+import { saveLayerPref } from '../core/layer-prefs.ts';
 
 type Status = 'live' | 'stale' | 'error' | 'waiting' | 'simulated';
 const STATUS_TEXT: Record<Status, string> = { live: 'Live', stale: 'Stale', error: 'Offline', waiting: 'Waiting', simulated: 'Simulated' };
@@ -59,7 +60,7 @@ function layerCard(c: LayerController, onToggle: () => void) {
   if (presets.length) card.append(h('div', { class: 'lb-presets' }, ...presets.map((x) => x.row)));
   card.style.setProperty('--hue', hueOf(c));
 
-  sw.addEventListener('click', () => { c.setVisible(!c.visible); onToggle(); });
+  sw.addEventListener('click', () => { c.setVisible(!c.visible); saveLayerPref(c.id, c.visible); onToggle(); });
   const setOpen = (open: boolean) => { card.classList.toggle('is-open', open); expand.setAttribute('aria-expanded', String(open)); };
   expand.addEventListener('click', () => setOpen(!card.classList.contains('is-open')));
 
@@ -132,7 +133,7 @@ function section(group: Group, cards: ReturnType<typeof layerCard>[], onToggle: 
   });
   all.addEventListener('click', () => {
     const on = !cards.every((x) => x.c.visible);
-    cards.forEach((x) => { if (x.c.visible !== on) x.c.setVisible(on); });
+    cards.forEach((x) => { if (x.c.visible !== on) x.c.setVisible(on); saveLayerPref(x.c.id, on); });
     onToggle();
   });
   const update = () => {

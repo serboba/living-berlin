@@ -107,6 +107,9 @@ export class CloudField {
     const pxPerSec = (Math.hypot(i.windX, i.windY) * 1.6 * cam.f) / Math.max(1, dist);
     const every = Math.min(0.25, 0.75 / Math.max(1e-6, pxPerSec));
     if (atlas === this.atlas && camKey === this.camKey && i.coverAt === this.coverAt && i.tSec - this.placedAt < every && i.tSec >= this.placedAt) return;
+    // While the camera moves, re-place at most ~10× a second: deck.gl already projects the placed clouds with the new
+    // camera every frame; only the near-camera fades and the octave blend follow a little later (perf pass, Dec 2026).
+    if (atlas === this.atlas && i.coverAt === this.coverAt && camKey !== this.camKey && i.tSec - this.placedAt < 0.1 && i.tSec >= this.placedAt) return;
     this.camKey = camKey; this.coverAt = i.coverAt; this.placedAt = i.tSec; this.cached = null;
     const clouds: Instance[] = [], shadows: Instance[] = [];
     // Octave from the camera altitude, or (looking towards the horizon, pitch > ~65°) from its distance to the map
