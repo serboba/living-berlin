@@ -1,6 +1,6 @@
 /* Living Berlin HUD on the engine (berlin/hud/). The classic app's information and look (tokens in theme.css): glass panels,
    Mona Sans, the yellow accent. Phone rules at the end (44 px tap targets). */
-.lbh{--g-bg:#151a20c7;--g-line:#ffffff1c;--ok:#5fd68b;--warn:#ffb84d;--bad:#ff6a5c;--plan:#c9c3b8;--early:#8fc0d6;--top2:62px;--below:118px}
+.lbh{--g-bg:#151a20c7;--g-line:#ffffff1c;--ok:#5fd68b;--warn:#ffb84d;--bad:#ff6a5c;--plan:#c9c3b8;--early:#8fc0d6;--top2:62px;--below:108px}
 .lbh-glass,.lbh .rail,.lbh .panel,.lbh .drawer,.lbh .tbar{background:var(--g-bg);-webkit-backdrop-filter:blur(16px) saturate(1.25);backdrop-filter:blur(16px) saturate(1.25);border:1px solid var(--g-line);box-shadow:0 10px 30px #0006,0 1px 0 #ffffff0d inset}
 .lbh .mast{display:none}
 .lbh .panel,.lbh .drawer{top:var(--below);max-height:calc(100vh - var(--below) - 16px)}
@@ -27,12 +27,12 @@ body.lbh:has(.drawer:not([hidden])) .drawer{max-height:calc(100vh - var(--below)
 .lbh-by{margin-top:8px;font-size:11.5px;color:var(--faint)}.lbh-by a{color:var(--dim);text-decoration:underline;text-decoration-color:#ffffff40;text-underline-offset:2px}.lbh-by a:hover{color:var(--ink)}
 
 /* ---------- transit bar (under the engine's top bar) ---------- */
-.lbh-modes{position:absolute;right:16px;top:var(--top2);display:flex;align-items:center;gap:6px;padding:4px;border-radius:12px;max-width:calc(100vw - 340px)}
-.lbh-qsl{display:flex;align-items:center;gap:7px;height:38px;padding:0 10px;border-radius:9px;background:#ffffff0f;border:1px solid #ffffff1a;color:var(--faint);flex:0 1 200px;min-width:120px;cursor:text}
+.lbh-modes{position:absolute;right:16px;top:var(--top2);display:flex;align-items:center;gap:5px;padding:3px;border-radius:12px;max-width:calc(100vw - 340px)}
+.lbh-qsl{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;border-radius:9px;background:#ffffff0f;border:1px solid #ffffff1a;color:var(--faint);flex:0 1 200px;min-width:120px;cursor:text}
 .lbh-qsl:focus-within{border-color:#f4c13f80;color:var(--acc)}
 .lbh-qs{flex:1;min-width:0;width:100%;height:100%;border:0;outline:0;background:none;font-size:13.5px;color:var(--ink)}.lbh-qs::placeholder{color:var(--faint)}.lbh-qs::-webkit-search-cancel-button{display:none}
 .lbh-mode-row{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.lbh-mode-row::-webkit-scrollbar{display:none}
-.lbh-mode{--view:var(--acc);display:flex;align-items:center;gap:6px;height:38px;padding:0 10px;border-radius:9px;color:var(--dim);white-space:nowrap;flex:none;font-weight:550;font-size:12.5px;transition:background .15s,color .15s}
+.lbh-mode{--view:var(--acc);display:flex;align-items:center;gap:5px;height:30px;padding:0 9px;border-radius:8px;color:var(--dim);white-space:nowrap;flex:none;font-weight:550;font-size:12px;transition:background .15s,color .15s}
 .lbh-mode:hover{background:#ffffff12;color:var(--ink)}
 .lbh-mode-ic{color:var(--view)}
 .lbh-mode.is-on{background:color-mix(in srgb,var(--view) 24%,transparent);color:var(--ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--view) 60%,transparent) inset}
@@ -184,7 +184,8 @@ em.is-warn{color:var(--warn)}em.is-bad{color:var(--bad)}
   .lbh-modes{left:8px;right:8px;max-width:none;top:calc(var(--top2) + max(0px,env(safe-area-inset-top) - 8px));padding:3px;gap:4px}
   .lbh-qsl{flex:0 0 112px;min-width:0;padding:0 8px}
   .lbh-qsl:focus-within{flex-basis:200px}
-  .lbh-mode{padding:0 10px;gap:5px;font-size:12px}
+  .lbh-mode{height:34px;padding:0 10px;gap:5px;font-size:12px}
+  .lbh-qsl{height:34px}
   .lbh-mode-row{mask:linear-gradient(90deg,#000 88%,#0000)}
   .lbh-brand{left:8px;top:calc(var(--below) + 2px);width:auto;max-width:calc(100vw - 16px);padding:8px 12px;border-radius:13px;display:grid;grid-template-columns:auto auto;column-gap:14px;align-items:center}
   .lbh-brand-top{grid-column:1}.lbh-brand h1{font-size:17px}.lbh-live{display:none}
