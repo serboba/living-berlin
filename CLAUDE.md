@@ -233,7 +233,7 @@ Check each source's exact license text when implementing it and update this list
 ### Phase 2: More life
 - [x] Planes (adsb.lol) at real altitude
 - [x] River level on Spree/Havel (PEGELONLINE), visually exaggerated
-- [ ] Trees from Baumbestand Berlin
+- [x] Trees from Baumbestand Berlin
 - [x] Clouds (Open-Meteo ICON)
 - [ ] Traffic glow from detector data + yearly volumes
 

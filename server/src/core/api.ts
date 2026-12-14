@@ -28,6 +28,7 @@ export interface ApiResponse {
 export const STATIC_CREDITS = [
   'Base map: © OpenStreetMap contributors, OpenFreeMap, OpenMapTiles',
   'Traffic cars: simulated (no open per-vehicle data), placed by DTVw volumes × time of day and moving at the live VIZ speeds; roads © OpenStreetMap contributors',
+  'Trees: Baumbestand Berlin, Geoportal Berlin (gdi.berlin.de), Datenlizenz Deutschland – Zero – 2.0',
   'Concept: inspired by Living DC (asbadatala) and Living Boston (Philip Anderson)',
 ];
 

@@ -10,6 +10,7 @@
     "typecheck": "npm run gen && tsc -p tsconfig.json && tsc -p cf/tsconfig.json",
     "test": "npm run gen && vitest run",
     "build-gtfs": "tsx tools/build-gtfs.ts",
+    "build-trees": "tsx tools/build-trees.ts",
     "gen": "tsx tools/gen-feed-registry.ts",
     "dev:cf": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy"

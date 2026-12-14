@@ -56,6 +56,21 @@ jobs:
       - name: Build the transit index from the current VBB GTFS
         if: steps.secrets.outputs.ok == 'true'
         run: npm run build-gtfs -- --out data/transit-index.json.gz
+      # Tree tiles change a few times a year: cache them per month and rebuild only when older than 30 days
+      # (one ~27 MB WFS download, ~20 requests, ~1.5 min) instead of on every deploy.
+      - name: Month
+        if: steps.secrets.outputs.ok == 'true'
+        id: month
+        run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - if: steps.secrets.outputs.ok == 'true'
+        uses: actions/cache@v4
+        with:
+          path: data/trees
+          key: trees-${{ steps.month.outputs.m }}
+          restore-keys: trees-
+      - name: Build the tree tiles from Baumbestand Berlin (WFS, ~1.5 min, skipped if < 30 days old)
+        if: steps.secrets.outputs.ok == 'true'
+        run: npm run build-trees -- --max-age-days 30
       - if: steps.secrets.outputs.ok == 'true'
         run: npm run build
       - name: Deploy
