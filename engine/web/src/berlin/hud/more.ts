@@ -52,7 +52,7 @@ export interface MoreOptions {
   presets?: { key: string; name: string; area: string; go: () => void }[];
 }
 
-export const SHORTCUTS: [string, string][] = [['/', 'Search'], ['L', 'Layers'], ['P', 'Places & tours'], ['T', 'Time, playback & time travel'], ['M', 'Ambient mode'], ['H', 'Hide the interface'], ['U', 'Underground view'], ['N', 'Face north'], ['W A S D', 'Move'], ['Q E · R F', 'Turn · tilt'], ['Drag · right-drag', 'Pan · rotate and tilt'], ['Scroll · pinch', 'Zoom'], ['Double-click a vehicle', 'Ride along'], ['Esc', 'Close, stop following, deselect'], ['?', 'About']];
+export const SHORTCUTS: [string, string][] = [['/', 'Search'], ['L', 'Layers'], ['P', 'Places & tours'], ['T', 'Time, playback & time travel'], ['K', 'Cinema mode'], ['M', 'Ambient mode'], ['H', 'Hide the interface'], ['U', 'Underground view'], ['N', 'Face north'], ['W A S D', 'Move'], ['Q E · R F', 'Turn · tilt'], ['Drag · right-drag', 'Pan · rotate and tilt'], ['Scroll · pinch', 'Zoom'], ['Double-click a vehicle', 'Ride along'], ['Esc', 'Close, stop following, deselect'], ['?', 'About']];
 
 export function createMore(o: MoreOptions) {
   const run = async (f: Feature, close = true, args?: unknown[]) => {
@@ -72,6 +72,7 @@ export function createMore(o: MoreOptions) {
     h('div', { class: 'dh' }, h('h2', {}, 'More')),
     h('div', { class: 'lbh-tiles' }, fly, flat, north),
     h('div', { class: 'lbh-items' },
+      item('play', 'Cinema mode', () => { o.close(); void import('../extras/showreel.ts').then((m) => m.toggleShowreel()); }, 'a narrated tour of everything, ready to record (K)'),
       item('locate', 'What’s near the view', () => void run('nearby', false)),
       item('tour', 'Tours', () => { o.close(); o.tours(); }, 'narrated walks'),
       item('play', 'Tour film', () => void run('cinematic'), 'a guided tour as a flight'),

@@ -5,6 +5,7 @@ import { cityFetch } from './berlin/city-files.ts';
 import { BerlinCity } from './berlin/city/index.ts';
 import { radarLoop } from './berlin/feeds/radar-loop.ts';
 import { Extras, cameraFromHash } from './berlin/extras/index.ts';
+import { Showreel } from './berlin/extras/showreel.ts';
 import { Tours } from './live/tours.ts';
 import { Future } from './live/future.ts';
 import { PastMaps } from './live/pastmaps.ts';
@@ -68,6 +69,8 @@ const app = new App(en, live, fleet, world, clock, { radar, drawHood, plain: (v)
 const berlinCity = new BerlinCity(en, live, clock, { app, world, fleet, past, tours, labels });
 // the classic map's features the engine lacked: camera links and views, cinematic tours, viewpoints, tutorial, shortcuts, … (berlin/extras/)
 new Extras(en, live, { app, world, fleet, tours, weather, city: berlinCity });
+// cinema mode: a narrated, hands-free tour of the layers and places, for watching or screen recording (key K)
+new Showreel({ en, live, fleet, app, clock, past: () => past, layersChanged: () => { world.invalidate(); radar(); overlays.sync(); app.renderFeed(); } });
 api.sources().then((l) => app.setNames(l)).catch(() => {});
 cityFetch('/city/places.json?v=' + en.city.version, { priority: 'low' }).then((r) => r.json()).then((d) => {
   const L: Place[] = [], K: Record<string, string> = { museum: 'Museum', attraction: 'Attraction', theatre: 'Theater', library: 'Library', university: 'University', college: 'College', hospital: 'Hospital', stadium: 'Stadium', park: 'Park', station: 'Station', lighthouse: 'Lighthouse', peak: 'Hill', bay: 'Water', monument: 'Monument', memorial: 'Memorial', fort: 'Fort', aerodrome: 'Airport', terminal: 'Airport terminal', place_of_worship: 'Place of worship', hotel: 'Hotel', artwork: 'Public art', townhall: 'City or town hall', courthouse: 'Courthouse' };

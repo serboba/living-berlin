@@ -30,3 +30,14 @@ body:has(#tourbar) .xx-timeline{bottom:100px}
 .xx-show{margin-left:8px}
 body.xx-filming #tourbar{opacity:.92}
 @media(max-width:760px){#xx-vpbar{top:auto;bottom:16px;flex-wrap:wrap;justify-content:center}.xx-sheet{left:12px;right:12px;width:auto;bottom:12px}}
+/* cinema mode (showreel.ts): the interface hidden, a title and a line of text low on the screen, a thin progress line */
+body.xx-cinema-on #ui,body.xx-cinema-on #tourbar,body.xx-cinema-on #xx-vpbar,body.xx-cinema-on .xx-sheet,body.xx-cinema-on [class*="timeline"]{opacity:0!important;pointer-events:none!important;transition:opacity .5s}
+#xx-cinema{position:fixed;left:0;right:0;bottom:9vh;text-align:center;padding:0 10vw;pointer-events:none;opacity:0;transform:translateY(8px);transition:opacity 1s,transform 1s;z-index:60;color:#fff;text-shadow:0 2px 22px #000d,0 0 4px #0009}
+#xx-cinema.on{opacity:1;transform:none}
+#xx-cinema .cin-t{font:650 clamp(26px,3.4vw,52px)/1.1 var(--lb-font,system-ui);letter-spacing:-.01em}
+#xx-cinema .cin-s{font:400 clamp(15px,1.45vw,23px)/1.4 var(--lb-font,system-ui);margin:10px auto 0;max-width:62ch;opacity:.92;text-wrap:balance}
+#xx-cinema-bar{position:fixed;left:0;right:0;bottom:0;height:3px;z-index:60;display:none}#xx-cinema-bar i{display:block;height:100%;width:0;background:#ffffffb0}
+body.xx-cinema-on #xx-cinema-bar{display:block}
+#xx-cinema-ctl{position:fixed;top:16px;right:16px;z-index:61;display:none;opacity:0;transition:opacity .4s}#xx-cinema-ctl.on{opacity:1}
+body.xx-cinema-on #xx-cinema-ctl{display:block}
+#xx-cinema-ctl button{font:500 13px var(--lb-font,system-ui);color:#fff;background:#0b0f18cc;border:1px solid #ffffff2a;border-radius:9px;padding:7px 12px;cursor:pointer}

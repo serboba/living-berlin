@@ -1079,3 +1079,28 @@ Still to do, in order:
   25–100 m (`nearbyFiles` in `_commons.ts`, names matching Mauer/Wall/East Side Gallery, towers prefer Turm/Tower).
   `topUpPhotos` runs between weekly rebuilds, ≤ 15 lookups per run (a Worker run has an outgoing-request cap), retries a
   piece after 30 days; rebuilds keep files found earlier. Tested on the live list: 7 → 24 of 43 pieces with a photo.
+
+## Cinema mode (showreel)
+
+- **What:** a narrated, hands-free tour of what Living Berlin shows, for watching or screen recording. Start it from More → "Cinema mode" or with the **K** key. **Esc** (or the Stop button, which shows only while the mouse moves) ends it. **← / →** step between scenes. Touching the map also ends it.
+- **Scenes** (`engine/web/src/berlin/extras/showreel.ts`, `SCENES`), about 4 minutes in all:
+  - the city overview and Alexanderplatz
+  - the U-Bahn, S-Bahn, tram and bus networks (network view)
+  - riding along with a live train or tram
+  - Brandenburger Tor
+  - Museum Island, then time travel 1928 → 1953 → today
+  - Potsdamer Platz with the Wall line, then Divided Berlin
+  - East Side Gallery and Oberbaumbrücke
+  - a Christmas market (live, from the markets feed)
+  - Tempelhofer Feld
+  - a live plane at its real height
+  - clouds and rain radar
+  - Mitte at night (skipped when it is already dark)
+  - the closing credits
+- **How it behaves:**
+  - Scenes that need something live (a train, a plane, a market) look for it when they start and are skipped if there is none.
+  - The interface is hidden. Station and street labels stay.
+  - Each scene's layers, network view, historic map and light hour are worked out from the start of the film, so a jump lands in the same state as playing through.
+  - On exit, the visitor's own layers, focus, map and light come back.
+- **Captions:** `#xx-cinema` in `extras.css`. A 3 px progress line runs along the bottom.
+- **Tests:** `tests/showreel.test.ts` checks the scene data. The player was checked headless: captions, the follow of a live tram, time travel, and the restore on Esc.
