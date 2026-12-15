@@ -1104,3 +1104,12 @@ Still to do, in order:
   - On exit, the visitor's own layers, focus, map and light come back.
 - **Captions:** `#xx-cinema` in `extras.css`. A 3 px progress line runs along the bottom.
 - **Tests:** `tests/showreel.test.ts` checks the scene data. The player was checked headless: captions, the follow of a live tram, time travel, and the restore on Esc.
+
+## Loading skyline and glowing EV chargers
+
+- **Loading screen:** the classic app's hand-drawn Berlin skyline (Reichstag, Brandenburger Tor, Dom, Fernsehturm, Rotes Rathaus, Oberbaumbrücke) is back on the engine's loading screen.
+  - It lives in `engine/cities/berlin/boot.svg`, which the engine's Vite plugin inlines as `%CITY_BOOT%`.
+  - The gold `.ink` path draws itself as loading progresses.
+- **EV charging:**
+  - `berlin/extras/ev3d.ts` draws every station (about 2,000) as a glowing green bolt that breathes slowly. Fast chargers (50 kW and up) are bigger. The bolts are brighter at night and stay visible out to the whole city (up to about 40 m a pixel).
+  - The clickable glyphs now show from 6 m a pixel instead of 2.6, in a brighter green.

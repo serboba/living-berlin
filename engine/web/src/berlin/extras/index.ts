@@ -26,6 +26,7 @@ import { filmAt, flightPose, flightSeconds, hopFor, lookFromPose, overviewPose, 
 import { formatCameraHash, parseCameraHash } from './permalink.ts';
 import { nearPanel, pickList, powerLine, powerPanel, radarTimeline, runTutorial, sheet, shortcutsPanel, tutorialDone, type Hit, type NearRow } from './panels.ts';
 import { Viewpoints3D, Zones3D } from './scene3d.ts';
+import { EvGlow } from './ev3d.ts';
 import { compass16, nextSunset } from './sun.ts';
 import './extras.css';
 
@@ -75,7 +76,7 @@ export class Extras {
   private fly = false; private lastUser = 0; private tourKey = ''; private vp: Viewpoints3D; private zones: Zones3D; private tilt3D = 40;
   private bar = h('div', { id: 'xx-vpbar', hidden: true }); private more: HTMLElement | null = null;
   constructor(public en: Engine, private live: Live, public d: Deps) {
-    X = this; this.vp = new Viewpoints3D(en); this.zones = new Zones3D(en); document.body.append(this.bar);
+    X = this; this.vp = new Viewpoints3D(en); this.zones = new Zones3D(en); new EvGlow(en, live); document.body.append(this.bar);
     const prev = en.rig.onUser; en.rig.onUser = () => { prev?.(); this.lastUser = performance.now(); this.player = null; if (this.filmRun) this.stopFilm(true); };
     en.onFrame.push((dt) => this.frame(dt));
     radarTimeline(radarLoop, () => layer('radar').on && !d.app.ambient);
