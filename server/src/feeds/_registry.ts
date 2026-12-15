@@ -4,6 +4,7 @@ import _adsb_aircraft from './adsb-aircraft.ts';
 import _air from './air.ts';
 import _berlin_wall from './berlin-wall.ts';
 import _bvg_radar from './bvg-radar.ts';
+import _city_charging from './city-charging.ts';
 import _city_food from './city-food.ts';
 import _city_landmarks from './city-landmarks.ts';
 import _city_markets from './city-markets.ts';
@@ -22,6 +23,7 @@ export const FEED_MODULES: Record<string, Connector<any> | Connector<any>[]> = {
   'air.ts': _air,
   'berlin-wall.ts': _berlin_wall,
   'bvg-radar.ts': _bvg_radar,
+  'city-charging.ts': _city_charging,
   'city-food.ts': _city_food,
   'city-landmarks.ts': _city_landmarks,
   'city-markets.ts': _city_markets,

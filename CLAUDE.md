@@ -200,6 +200,7 @@ Live, citywide congestion (floating car data) is **not** available as raw open d
 - Trees, 3D buildings, traffic: Geoportal Berlin / Senatsverwaltung Berlin, Open Data
 - Base map: © OpenStreetMap contributors, OpenFreeMap
 - Food & drink, weekly markets: © OpenStreetMap contributors (ODbL), via Overpass API
+- EV charging stations: © OpenStreetMap contributors (ODbL), via Overpass API
 - Christmas markets: Senatsverwaltung für Wirtschaft, Energie und Betriebe / berlin.de (CC BY)
 - Landmarks: Wikidata (CC0); descriptions: Wikipedia (CC BY-SA 4.0)
 - Road closures and roadworks: VIZ Berlin

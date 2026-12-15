@@ -1028,7 +1028,7 @@ Progress (later the same day): DONE, pushed and not yet seen by the user:
 - station cards no longer append Nearby (#4; the bug itself did not reproduce headlessly, so ask the user to recheck)
 - network view with a "Dim city" toggle (#5)
 - thinner bar (#6)
-Still open: wagon-shaped vehicles (#1), quality comparison (#3), EV charging (#7), baselines (#8).
+Still open: quality comparison (#3), baselines (#8). Now done: EV charging (#7), from an OSM snapshot of ~1,975 stations (layer "EV charging", on, close up; no live occupancy). Trains on bogies with bellows and bending Metro/Express buses (#1).
 
 Still to do, in order:
 1. **Vehicle markers look poor.** The halo dots (`halos()` in `engine/web/src/berlin/transit/map.ts`, plus the `dots` Points in `engine/web/src/live/fleet.ts`) read as low-quality blurry circles. Wanted: vehicles drawn as small trains/wagons (articulated cars along the track, line colour, heading-aligned), like classic's vehicles, which were big when zoomed out and shrank to true size when zoomed in. Classic did this in `web/src/layers/transit.ts` (size by zoom). Replace the soft halo with crisp shapes at mid/far zoom and real wagon models close up; keep the line-colour glow subtle.

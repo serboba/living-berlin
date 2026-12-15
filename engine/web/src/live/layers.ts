@@ -24,6 +24,7 @@ export const LAYERS: Layer[] = [
   { id: 'construction', name: 'Roadworks', group: 'Streets', on: false, events: ['construction', 'public-works'], icon: 'cone', color: '#c9a23f', far: 3.2 },
   { id: 'bikes', name: 'Bike & scooter sharing', group: 'Streets', on: false, kinds: ['bikeshare'], icon: 'bike', color: '#2f7fc1', far: 1.4 },
   // drawn by berlin/extras/zones3d.ts (Dott's GBFS geofences), close up only
+  { id: 'ev', name: 'EV charging', group: 'Streets', on: true, kinds: ['place'], icon: 'bolt', color: '#2fbf71', far: 2.6, sources: /^charging$/, note: 'close up' },
   { id: 'zones', name: 'E-scooter no-parking zones', group: 'Streets', on: false, icon: 'alert', color: '#d0505a', far: 3, note: 'close up' },
   // Living Berlin's city content (berlin/adapters/{markets,landmarks,wall,food,viewpoints}*.ts, drawn in 3D by berlin/city/ and berlin/extras/): entities of kind "place", told apart by source
   { id: 'markets', name: 'Christmas & weekly markets', group: 'City life', on: true, kinds: ['place'], icon: 'star', color: '#e2a93b', far: 3, sources: /^markets$/ },
