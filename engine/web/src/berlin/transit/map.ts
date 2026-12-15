@@ -129,6 +129,7 @@ function halos(cap: number) {
   return p;
 }
 
+const BUS_DOT = new THREE.Color('#ff3b30');
 /** The user's own "plain buildings" setting (main.ts keeps it in localStorage as lb.plain). */
 const plainPref = () => { try { return JSON.parse(localStorage.getItem('lb.plain') ?? 'false') ? 1 : 0; } catch { return 0; } };
 
@@ -289,11 +290,14 @@ export class TransitMap {
       if (dm) continue;
       const sc = this.fleet.scaleOf(t, mpp);
       P.setXYZ(n, t.x, t.y + 1.6 * sc, t.z);
-      C.setXYZW(n++, t.color.r, t.color.g, t.color.b, selected ? 2 : f !== 'all' ? 1 : t.kind === 'bus' ? 0.55 : 0.8);
+      // buses as red dots (their lines are purple, a purple dot would vanish on them), unless coloured by delay
+      const c = t.kind === 'bus' && focus.colorBy() === 'line' ? BUS_DOT : t.color;
+      C.setXYZW(n++, c.r, c.g, c.b, selected ? 2 : f !== 'all' ? 1 : t.kind === 'bus' ? 0.85 : 0.8);
     }
     for (const a of [P, C]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = n > 0; }
     g.setDrawRange(0, n);
-    const m = this.halo.material as THREE.ShaderMaterial; m.uniforms.uCore.value = smooth(0.55, 1.1, mpp) * (1 - 0.55 * smooth(9, 16, mpp)); // city-wide: lighter discs, less clutter m.uniforms.uSize.value = Math.max(16, Math.min(26, 12 + 7 / Math.sqrt(Math.max(0.2, mpp)))) * Math.min(2, devicePixelRatio);
+    const m = this.halo.material as THREE.ShaderMaterial; // discs until street level (models take over below ~0.8 m/px); city-wide a little lighter, less clutter
+    m.uniforms.uCore.value = smooth(0.5, 0.8, mpp) * (1 - 0.55 * smooth(9, 16, mpp)); m.uniforms.uSize.value = Math.max(16, Math.min(26, 12 + 7 / Math.sqrt(Math.max(0.2, mpp)))) * Math.min(2, devicePixelRatio);
   }
 
   // ---------------------------------------------------------------- badges, stations, stops (DOM)

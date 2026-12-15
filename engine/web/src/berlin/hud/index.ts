@@ -152,7 +152,9 @@ export function mountHud(c: HudContext) {
   const layout = createLayout({ brand: brand.el, dock, button: () => document.getElementById('b-layers') });
   ui.append(layout.col, modes.el);
   const layersBtn = document.getElementById('b-layers');
-  if (layersBtn) layersBtn.onclick = () => { layout.toggle(); };
+  // one handler only: the App's own click listener would also open the dock right after this toggled it closed,
+  // so a click on an open panel did nothing. Capture runs first on the button; stop the App's listener.
+  if (layersBtn) layersBtn.addEventListener('click', (e) => { e.stopImmediatePropagation(); layout.toggle(); }, true);
   // L toggles the dock (ahead of the App's own L, which would open its Layers drawer)
   addEventListener('keydown', (e) => {
     if (e.key !== 'l' && e.key !== 'L') return;

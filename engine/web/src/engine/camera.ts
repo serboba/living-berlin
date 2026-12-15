@@ -45,7 +45,8 @@ export class CameraRig {
     }, { passive: false });
     addEventListener('keydown', (e) => { if ((e.target as HTMLElement).closest?.('input,textarea')) return; if (!e.metaKey && !e.ctrlKey) this.keys.add(e.key.toLowerCase()); }); addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => this.keys.clear());
   }
-  get wasDrag() { return this.moved > 6; }
+  /** a finger wobbles more than a mouse: a tap that moved under 14 px still counts as a tap */
+  get wasDrag() { return this.moved > (matchMedia('(pointer: coarse)').matches ? 14 : 6); }
   private user(keepFollow = false) { this.fly = null; this.intro = null; this.drift = 0; if (!keepFollow && this.follow) { this.follow = null; this.frame = null; this.onFollowLost?.(); } this.onUser?.(); }
   /** Zoom limits: the city-wide ones, narrowed to the Follow framing's range while following. */
   private clampDist(d: number) { const r = this.follow && this.frame ? this.frame.range : null; return r ? clamp(d, Math.max(50, r[0]), Math.min(130000, r[1])) : clamp(d, 220, 130000); }
