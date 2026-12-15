@@ -4,8 +4,6 @@ A live 3D map of Berlin: U-Bahn, S-Bahn, trams, buses and regional trains moving
 DWD rain radar, all from free open data. Modelled on [Living DC](https://github.com/asbadatala/living-dc), itself built on
 Philip Anderson's Living Boston.
 
-![Living Berlin: live vehicles, bike stations and rain radar over Mitte](docs/preview.png)
-
 Vehicle positions are estimated from the VBB timetable plus live delay predictions (GTFS-Realtime), not GPS. Not for navigation.
 
 ## Run it
