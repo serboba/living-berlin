@@ -469,6 +469,17 @@ export class TransitMap {
   /** Vehicles in their line colours ('line', default) or by their delay ('delay'). */
   setColorBy(c: ColorBy) { focus.setColorBy(c); }
   getColorBy(): ColorBy { return focus.colorBy(); }
+  /** The station sign nearest a screen point (CSS px), within r px: a tap on the map near a station opens the station. */
+  stationAt(px: number, py: number, r = 24): { id: string; d: number } | null {
+    const cam = this.en.rig.cam, w = this.en.canvas.clientWidth, h = this.en.canvas.clientHeight, v = new THREE.Vector3();
+    let best: StationMark | null = null, bd = r * r;
+    for (const s of this.placed.stations) {
+      v.set(s.x, Math.max(0, this.en.city.height(s.x, s.z)) + 3, s.z).project(cam); if (v.z > 1) continue;
+      const dx = ((v.x + 1) / 2) * w - px, dy = ((1 - v.y) / 2) * h - py, d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best ? { id: best.id, d: Math.sqrt(bd) } : null;
+  }
   /** Select a vehicle (opens its card, highlights its line and next stops); `fly` flies to it and follows it. */
   selectVehicle(id: string, fly = true): boolean {
     const vid = id.startsWith('transit:') ? id : 'transit:' + id;
