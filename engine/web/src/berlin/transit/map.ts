@@ -112,17 +112,22 @@ function halos(cap: number) {
   for (const [k, n] of [['position', 3], ['col', 4]] as const) { const a = new THREE.BufferAttribute(new Float32Array(cap * n), n); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
   const p = new THREE.Points(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: true, blending: THREE.NormalBlending, uniforms: { ...U, uSize: { value: 1 }, uCore: { value: 0 } },
-    vertexShader: 'attribute vec4 col; uniform float uSize; varying vec4 vC; void main(){ vC=col; vec4 mv=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mv; gl_Position.z-=.004*gl_Position.w; gl_PointSize=col.a>1.5?uSize*1.35:uSize*(col.a>.75?1.:.8); }',
+    vertexShader: 'attribute vec4 col; uniform float uSize; varying vec4 vC; varying float vInv; void main(){ vInv=step(3.5,col.a); float a=col.a-4.*vInv; vC=vec4(col.rgb,a); vec4 mv=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mv; gl_Position.z-=.004*gl_Position.w; gl_PointSize=a>1.5?uSize*1.35:uSize*(a>.75?1.:.8); }',
     // a crisp marker: a disc in the line colour with a white rim and only a faint glow around it (the old soft blobs
     // read as blurry); close up, where the 3D trains are big enough, it fades to a faint glow under the model
-    fragmentShader: /* glsl */ `precision highp float; uniform float uLamps,uTime,uCore; varying vec4 vC; void main(){
+    fragmentShader: /* glsl */ `precision highp float; uniform float uLamps,uTime,uCore; varying vec4 vC; varying float vInv; void main(){
       vec2 q=gl_PointCoord*2.-1.; float d=length(q); if(d>1.) discard;
       bool sel=vC.a>1.5; float k=sel?1.:vC.a, aa=fwidth(d)*1.3, R=sel?.5:.44;
       float dot=1.-smoothstep(R-aa,R+aa,d), rim=1.-smoothstep(R+.14-aa,R+.14+aa,d);
       float glow=exp(-d*d*7.)*(.22+.35*uLamps)*(sel?1.6:1.);
       vec3 col=vC.rgb*(1.02+uLamps*.55);
-      vec3 c=mix(mix(col,vec3(1.),rim*(1.-dot)*uCore),col,dot*uCore);
-      float a=max(rim*uCore*(sel?1.:.96),glow);
+      // vInv (rail, tram, ferry): a white centre in a ring of the line colour with a thin dark edge, so the train stands
+      // out on its own line; buses keep the red disc with a white rim
+      float core=1.-smoothstep(R*.5-aa,R*.5+aa,d), edge=1.-smoothstep(R+.22-aa,R+.22+aa,d);
+      vec3 cb=mix(mix(col,vec3(1.),rim*(1.-dot)*uCore),col,dot*uCore);
+      vec3 ci=mix(vec3(.08),mix(col,vec3(1.),core),rim);
+      vec3 c=mix(cb,mix(cb,ci,uCore),vInv);
+      float a=max(mix(rim,edge,vInv)*uCore*(sel?1.:.96),glow);
       gl_FragColor=vec4(c,min(1.,a)*k); }`,
   }));
   p.frustumCulled = false; p.renderOrder = 47; p.matrixAutoUpdate = false;
@@ -292,7 +297,9 @@ export class TransitMap {
       P.setXYZ(n, t.x, t.y + 1.6 * sc, t.z);
       // buses as red dots (their lines are purple, a purple dot would vanish on them), unless coloured by delay
       const c = t.kind === 'bus' && focus.colorBy() === 'line' ? BUS_DOT : t.color;
-      C.setXYZW(n++, c.r, c.g, c.b, selected ? 2 : f !== 'all' ? 1 : t.kind === 'bus' ? 0.85 : 0.8);
+      // rail/tram/ferry: +4 tells the shader to draw a white centre ringed in the line colour (line colouring only)
+      const inv = t.kind !== 'bus' && focus.colorBy() === 'line' ? 4 : 0;
+      C.setXYZW(n++, c.r, c.g, c.b, (selected ? 2 : f !== 'all' ? 1 : t.kind === 'bus' ? 0.85 : 0.8) + inv);
     }
     for (const a of [P, C]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = n > 0; }
     g.setDrawRange(0, n);
