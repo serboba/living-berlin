@@ -17,7 +17,7 @@
 import { USER_AGENT, type Connector } from '../core/connector.ts';
 import { DAY_MS, HOUR_MS, OVERPASS_URL, readCache, writeCache } from './_city.ts';
 import { DIVIDED_WIKI, SECTOR_NOTES, buildCrossings, buildSectors, compareWithWall, crossingPositions, fetchOrtsteile, ortsteilLookup, type DividedData, type GeoJsonFC as OtFC } from './_sectors.ts';
-import { PIECES_QUERY, addPiecePhotos, pickPieces, type OsmGeomEl, type WallPiece } from './_wall-pieces.ts';
+import { PIECES_QUERY, addPiecePhotos, pickPieces, topUpPhotos, type OsmGeomEl, type WallPiece } from './_wall-pieces.ts';
 
 const WFS = 'https://gdi.berlin.de/services/wfs/berlinermauer';
 const CACHE = 'berlin-wall.json';
@@ -385,7 +385,11 @@ export async function buildDivided(course: FlatLine[], prev: DividedData | null,
 export async function fetchWall(): Promise<WallData> {
   if (!mem) mem = readCache<WallData>(CACHE)?.data ?? null;
   // builds from before the Divided Berlin view lack `divided`: rebuild those once
-  if (mem && Date.now() - mem.builtAt < MAX_AGE && mem.divided !== undefined && mem.pieces !== undefined) return mem;
+  if (mem && Date.now() - mem.builtAt < MAX_AGE && mem.divided !== undefined && mem.pieces !== undefined) {
+    // between rebuilds: look for photos of pieces that have none (a few lookups each run, see topUpPhotos)
+    if (mem.pieces?.list?.length) { try { if (await topUpPhotos(mem.pieces.list)) { mem = { ...mem }; writeCache(CACHE, mem, mem.builtAt); } } catch { /* photos are optional */ } }
+    return mem;
+  }
   try {
     mem = await buildWall(mem);
     writeCache(CACHE, mem, mem.builtAt);

@@ -155,3 +155,24 @@ export async function commonsPhotos(files: string[], width = 500): Promise<{ pho
   if (uniq.length && !photos.size && lastErr) throw lastErr;
   return { photos, requests, failed };
 }
+
+/** Names that say a photo shows the Berlin Wall (German and English), and not the medieval town wall or Wallstraße. */
+export const WALL_PHOTO = /(mauer(?!str)|\bwall\b|east ?side ?gallery|grenzanlage|hinterland)/i;
+const NOT_WALL = /(stadtmauer|city wall|wallstra|karte|map\b|plan\b|tafel|sign\b|\.(svg|pdf|tif)$)/i;
+
+/**
+ * Commons files photographed within `radius` metres of a point whose names match `want` (geosearch on the File
+ * namespace, nearest first). One request; politely the caller spaces several out. Empty on any failure.
+ */
+export async function nearbyFiles(lat: number, lon: number, radius: number, want: RegExp = WALL_PHOTO): Promise<string[]> {
+  const q = new URLSearchParams({
+    action: 'query', format: 'json', formatversion: '2', maxlag: '5', list: 'geosearch', gsnamespace: '6',
+    gscoord: `${lat}|${lon}`, gsradius: String(Math.round(Math.min(10000, Math.max(10, radius)))), gslimit: '30',
+  });
+  try {
+    const res = await fetch(`${API}?${q}`, { headers: { 'user-agent': USER_AGENT, accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) return [];
+    const j = (await res.json()) as { query?: { geosearch?: { title: string; dist: number }[] } };
+    return (j.query?.geosearch ?? []).map((g) => g.title.replace(/^File:/, '')).filter((t) => want.test(t) && !NOT_WALL.test(t) && /\.(jpe?g|png|webp)$/i.test(t));
+  } catch { return []; }
+}

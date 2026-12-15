@@ -1060,3 +1060,22 @@ Still to do, in order:
 - Tiles come straight from gdi.berlin.de (as the 1953 photos already did), like base map tiles; not through our server.
 - Ideas: a year slider with real building ages (Umweltatlas "Gebäudealter" WFS, to bake into /city/years/), 1990/1994 if
   the Geoportal ever publishes their mosaics, a swipe/compare view.
+
+## Station cards, "source not responding", Wall photos (Dec 2026)
+- **Station card blinking (fixed).** `App.refreshPanel` rebuilt the card every 0.9 s and kept the old DOM when the text was
+  unchanged, but building the new body had already *moved* the shared departure board (one live element per station)
+  into the discarded copy: the list vanished until the text next changed. The board is now marked `data-keep`, and a
+  body holding one is always put back.
+- **"Source not responding" on live data (fixed).** The Hub answers `updated: null` (no data, no error) for a few
+  seconds after it restarts (deploys, evictions); the browser took one such answer as a dead source. Now a source stays
+  "ok" while its last good data is inside its staleness window and no feed reported an error (`berlin/source.ts`).
+  The Hub also saves `bvg-radar` every 2 min (`PERSIST_FAST` in `cf/hub.ts`), so after a restart it serves the last
+  positions at once and keeps its schedule instead of refetching.
+- **Request volume.** Polling is already server-side and per-feed (transit 30 s, planes 180 s without a key, most
+  others minutes to hours); a hidden tab polls nothing. Seen failing on 15 Dec: adsb.lol 429 "quota exceeded"
+  (keyless quota is per IP, and Workers share egress IPs; a free key, `ADSB_LOL_API_KEY`, would fix it), and
+  luftdaten.berlin.de 403 to the Worker (air quality falls back to its last data).
+- **Wall piece photos.** Pieces without an OSM/Wikidata photo get a geotagged Commons photo of the Wall taken within
+  25–100 m (`nearbyFiles` in `_commons.ts`, names matching Mauer/Wall/East Side Gallery, towers prefer Turm/Tower).
+  `topUpPhotos` runs between weekly rebuilds, ≤ 15 lookups per run (a Worker run has an outgoing-request cap), retries a
+  piece after 30 days; rebuilds keep files found earlier. Tested on the live list: 7 → 24 of 43 pieces with a photo.

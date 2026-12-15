@@ -12,6 +12,10 @@ import type { Env } from './env.ts';
 const IDLE_MS = 10 * 60_000;
 /** Connectors polled at least this rarely are persisted, so a woken Hub can serve them immediately. */
 const PERSIST_MIN_INTERVAL_MS = 60_000;
+/** Faster feeds whose data is plain JSON, saved at most this often, so a Hub that restarts (deploy, eviction) answers at once
+ * with recent positions and waits for its normal schedule instead of every client seeing an empty feed. */
+const PERSIST_FAST = new Set(['bvg-radar']);
+const PERSIST_FAST_EVERY_MS = 120_000;
 /** SQLite rows are capped at 2 MB; text is split into chunks well below that (UTF-8 can be 3 bytes per char). */
 const CHUNK_CHARS = 500_000;
 /** A failed connector is retried after this long (or its interval if shorter), not a whole interval later. */
@@ -34,6 +38,7 @@ export class Hub extends DurableObject<Env> {
   private lastAlarm = 0;
   private sleeping = true;
   private transitBuilt: number | null = null;
+  private persistedAt = new Map<string, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -113,7 +118,9 @@ export class Hub extends DurableObject<Env> {
         const retry = Date.now() + Math.min(c.intervalMs, RETRY_MS);
         if (retry < (this.nextDue.get(c.id) ?? Infinity)) this.nextDue.set(c.id, retry);
       }
-      if (c.intervalMs >= PERSIST_MIN_INTERVAL_MS && s.updated && !s.lastError) {
+      const fast = PERSIST_FAST.has(c.id) && Date.now() - (this.persistedAt.get(c.id) ?? 0) >= PERSIST_FAST_EVERY_MS;
+      if ((c.intervalMs >= PERSIST_MIN_INTERVAL_MS || fast) && s.updated && !s.lastError) {
+        this.persistedAt.set(c.id, Date.now());
         this.writeText(`state:${c.id}`, JSON.stringify({ updated: s.updated, data: s.data }));
       }
     } catch (e) {

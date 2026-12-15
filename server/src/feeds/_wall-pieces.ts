@@ -10,7 +10,7 @@
 // both = relocated segment. Lines of the same kind within 30 m are one piece. Photos: Wikimedia Commons (from the
 // OSM wikimedia_commons/image tags or the item's Wikidata P18) via _commons.ts.
 import { USER_AGENT } from '../core/connector.ts';
-import { commonsPhotos, fileFromP18, type CommonsPhoto } from './_commons.ts';
+import { commonsPhotos, fileFromP18, nearbyFiles, type CommonsPhoto } from './_commons.ts';
 
 export type PieceKind = 'original' | 'hinterland' | 'segment' | 'tower';
 
@@ -264,7 +264,7 @@ export function photoFiles(t: Record<string, string>): string[] {
   return out;
 }
 
-/** Add Commons photos: OSM file tags first, then Wikidata P18 of the pieces' own items. */
+/** Add Commons photos: OSM file tags first, then Wikidata P18 of the pieces' own items, and a photo found earlier by place. */
 export async function addPiecePhotos(pieces: Omit<WallPiece, 'photo'>[], old: Map<string, WallPiece>): Promise<WallPiece[]> {
   const qids = [...new Set(pieces.flatMap((p) => (p as any)._qids as string[]))];
   const p18 = new Map<string, string>();
@@ -283,6 +283,12 @@ export async function addPiecePhotos(pieces: Omit<WallPiece, 'photo'>[], old: Ma
     const f = ((p as any)._files as string[])[0] ?? ((p as any)._qids as string[]).map((q) => p18.get(q)).find(Boolean);
     if (f) want.set(p.id, f);
   }
+  // Pieces whose photo an earlier top-up found by place (topUpPhotos) keep that file; no request here.
+  for (const p of pieces) {
+    if (want.has(p.id)) continue;
+    const had = old.get(p.id)?.photo?.page; if (!had) continue;
+    try { const f = decodeURIComponent(had.split('/File:')[1] ?? '').replace(/_/g, ' '); if (f) want.set(p.id, f); } catch { /* skip */ }
+  }
   let photos = new Map<string, CommonsPhoto | null>();
   try { if (want.size) photos = (await commonsPhotos([...new Set(want.values())])).photos; } catch { /* keep old */ }
   return pieces.map((p) => {
@@ -291,4 +297,32 @@ export async function addPiecePhotos(pieces: Omit<WallPiece, 'photo'>[], old: Ma
     const photo = f ? (photos.has(f) ? photos.get(f) ?? null : old.get(p.id)?.photo ?? null) : null;
     return { ...rest, photo } as WallPiece;
   });
+}
+
+/** Commons geo lookups per top-up (a Worker run may only make so many outgoing requests); the rest follow next time. */
+const GEO_PER_RUN = 15;
+const RETRY_AFTER_MS = 30 * 86400e3;
+/**
+ * For pieces OSM and Wikidata name no photo for: a geotagged Commons photo of the Wall taken right there (nearest
+ * first; a tower prefers one of a tower). Up to GEO_PER_RUN lookups a call, a second apart; a piece that found nothing
+ * is tried again after 30 days. Returns how many pieces changed (0: nothing to save).
+ */
+export async function topUpPhotos(list: WallPiece[], now = Date.now()): Promise<number> {
+  const todo = list.filter((p) => !p.photo && !((p as any).photoTried > now - RETRY_AFTER_MS)).slice(0, GEO_PER_RUN);
+  if (!todo.length) return 0;
+  const found = new Map<WallPiece, string>();
+  for (const p of todo) {
+    const tower = /watch|tower|turm/i.test(p.name), r = Math.min(100, Math.max(25, (p.lengthM ?? 0) / 2 + 15));
+    const files = await nearbyFiles(p.lat, p.lon, r, tower ? /(turm|tower)/i : undefined);
+    if (files[0]) found.set(p, files[0]);
+    (p as any).photoTried = now;
+    await new Promise((res) => setTimeout(res, 1000));
+  }
+  if (found.size) {
+    try {
+      const { photos } = await commonsPhotos([...new Set(found.values())]);
+      for (const [p, f] of found) p.photo = photos.get(f) ?? null;
+    } catch { /* tried again in 30 days */ }
+  }
+  return todo.length;
 }

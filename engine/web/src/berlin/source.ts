@@ -98,7 +98,10 @@ export class BerlinSource implements LiveSource {
       h.error = mapErr ?? (errs.length ? errs.join('; ') : undefined);
       h.failures = out ? 0 : h.failures + 1;
       // ok while at least one of its feeds is fresh (an adapter may fall back from one to another); the error still shows
-      h.state = !out ? 'error' : feeds.some((f) => f && f.data != null && !f.stale) ? 'ok' : 'stale';
+      // A just-woken server answers `updated: null` without data or error for a few seconds: that is not a dead source,
+      // so while the last good data is still within the adapter's staleness window the state stays as it was.
+      const staleAfter = s.a.staleAfterMs ?? Math.max(120e3, 3 * s.a.intervalMs), recent = !!h.newestObservation && now - h.newestObservation < staleAfter;
+      h.state = !out ? 'error' : feeds.some((f) => f && f.data != null && !f.stale) || (recent && !errs.length) ? 'ok' : 'stale';
       h.entities = s.ents.size; h.events = s.evs.size;
       this.live!.apply({ now, health: [h] });
     } finally {

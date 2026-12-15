@@ -27,7 +27,8 @@ export function createBoard(stationId: number, opts: BoardOptions) {
   const empty = h('p', { class: 'lbh-empty', hidden: true }, 'No departures in the next hour.');
   const loading = h('p', { class: 'lbh-empty' }, 'Loading departures…');
   const foot = h('p', { class: 'lbh-dep-foot' });
-  const el = h('div', { class: 'lbh-board' }, chips, loading, list, empty, foot);
+  // data-keep: one live element shared by every redraw of the card (ui/app.ts refreshPanel must always put it back)
+  const el = h('div', { class: 'lbh-board', 'data-keep': '' }, chips, loading, list, empty, foot);
   const rows = new Map<string, { li: HTMLElement; sig: string }>();
 
   function row(x: Departure, now: number): HTMLElement {
