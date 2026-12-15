@@ -118,7 +118,8 @@ export class Fleet {
    *  axles on the road, so the bus folds through corners. */
   private artic(t: Track, sc: number, sel: number, ghost: boolean, col: THREE.Color = t.color) {
     const p = t.path!, o = this.o, g = t.sgn, F = MODELS.busF.len * sc, R = MODELS.busR.len * sc;
-    const pt = (s: number) => { p.at(s, o); const over = s < 0 ? s : s > p.len ? s - p.len : 0; return [o.x + o.tx * over, o.y, o.z + o.tz * over] as const; };
+    // bus paths carry y = -1 ("on the ground"): both halves ride at the bus's own road height
+    const pt = (s: number) => { p.at(s, o); const over = s < 0 ? s : s > p.len ? s - p.len : 0; return [o.x + o.tx * over, t.y, o.z + o.tz * over] as const; };
     const j = t.s - g * (F * 0.5 - 0.3 * sc); // the joint, just behind the front section
     const fF = pt(t.s + g * F * 0.45), fJ = pt(j), rR = pt(j - g * R * 0.9);
     this.place((fF[0] + fJ[0]) / 2, (fF[1] + fJ[1]) / 2, (fF[2] + fJ[2]) / 2, fF[0] - fJ[0], fF[2] - fJ[2], sc * t.fade); this.b('busF', ghost).add(this.M, col, t.seed, sel);

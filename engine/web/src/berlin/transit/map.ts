@@ -129,6 +129,9 @@ function halos(cap: number) {
   return p;
 }
 
+/** The user's own "plain buildings" setting (main.ts keeps it in localStorage as lb.plain). */
+const plainPref = () => { try { return JSON.parse(localStorage.getItem('lb.plain') ?? 'false') ? 1 : 0; } catch { return 0; } };
+
 const CSS = /* css */ `
 .tmap{position:absolute;inset:0;pointer-events:none;overflow:hidden;font:800 11.5px/1 Inter,system-ui,-apple-system,sans-serif}
 .tmap>*{position:absolute;left:0;top:0;will-change:transform;transition:opacity .35s;opacity:0;white-space:nowrap}
@@ -163,7 +166,7 @@ export class TransitMap {
     uPxK: { value: 0.001 }, uMpp: { value: 1 }, uSel: { value: -1 }, uFocusOn: { value: 0 }, uGlowK: { value: GLOW }, uFade: { value: 1 }, uDay: { value: 1.25 },
     uLitA: { value: new THREE.Vector3(1, 1, 1) }, uLitB: { value: new THREE.Vector3(1, 1, 1) }, uShowA: { value: new THREE.Vector3(1, 1, 1) }, uShowB: { value: new THREE.Vector3(1, 1, 1) },
   };
-  private veil = veil(); private halo = halos(4000); private veilK = 0; private plainOn = false; private plainWas = 0;
+  private veil = veil(); private halo = halos(4000); private veilK = 0; private plainOn = false;
   private el: HTMLDivElement; private badges: Badge[] = []; private placed: { badges: Badge[]; stations: StationMark[]; stops: StopMark[] } = { badges: [], stations: [], stops: [] };
   private pool: Pool = new Map(); private placedAt = 0; private lastCam = ''; private stationsSeq = -1; private stations: StationMark[] = [];
   private trip: { id: string; at: number; d: TripDetail | null; busy: boolean } | null = null; private target: { stopId: number; until: number } | null = null;
@@ -256,7 +259,7 @@ export class TransitMap {
     const net = f !== 'all' && focus.network();
     this.veilK += ((f === 'all' ? 0 : net ? 0.8 : 0.62) - this.veilK) * k;
     // network view: plain buildings (no windows, no colour) under the veil, so the city reads almost black and white
-    if (net !== this.plainOn) { if (net) { this.plainWas = U.uPlain.value; U.uPlain.value = 1; } else U.uPlain.value = this.plainWas; this.plainOn = net; }
+    if (net !== this.plainOn) { this.plainOn = net; U.uPlain.value = net ? 1 : plainPref(); } // leaving it restores the user's saved choice, read fresh
     (this.veil.material as THREE.ShaderMaterial).uniforms.uK.value = this.veilK; this.veil.visible = this.veilK > 0.005;
     // layer switches, and the bus network only close up (or in the bus view)
     const on = (m: Mode) => (layer(LAYER_OF[m])?.on ?? true) ? 1 : 0;
@@ -290,7 +293,7 @@ export class TransitMap {
     }
     for (const a of [P, C]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = n > 0; }
     g.setDrawRange(0, n);
-    const m = this.halo.material as THREE.ShaderMaterial; m.uniforms.uCore.value = smooth(0.55, 1.1, mpp); m.uniforms.uSize.value = Math.max(16, Math.min(26, 12 + 7 / Math.sqrt(Math.max(0.2, mpp)))) * Math.min(2, devicePixelRatio);
+    const m = this.halo.material as THREE.ShaderMaterial; m.uniforms.uCore.value = smooth(0.55, 1.1, mpp) * (1 - 0.55 * smooth(9, 16, mpp)); // city-wide: lighter discs, less clutter m.uniforms.uSize.value = Math.max(16, Math.min(26, 12 + 7 / Math.sqrt(Math.max(0.2, mpp)))) * Math.min(2, devicePixelRatio);
   }
 
   // ---------------------------------------------------------------- badges, stations, stops (DOM)
