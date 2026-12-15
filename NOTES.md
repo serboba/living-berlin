@@ -1046,3 +1046,17 @@ Still to do, in order:
    - Gas stations with live prices: Tankerkönig API (MTS-K data, free key; ask the human for the key and add `creativecommons.tankerkoenig.de` to the allowlist).
    - Placement: a layer in the "Streets" group of the left panel (off by default). Optionally add an "EV" chip at the end of the second bar that opens a charging-focused view.
 8. Commit visual baselines (`npm run test:visual:update`) once the look is settled.
+
+## Time travel: historic aerial photographs (Dec 2026)
+- Geoportal Berlin WMS (dl-de/zero-2.0, CORS `*`, gdi.berlin.de already allowed): `luftbild_1928_04`, `luftbild_1938_04`,
+  `luftbild_1953_22`, layer `c_luftbilder_<y>_raster`. 1959, 1964, 1984, 1989 (1:4 000 and 1:10 000), 1990 (East, 1:12 000)
+  and 1994 services exist but only publish photo centres and coverage, no mosaic. truedop_2023/2024 are today's.
+- 1928 and 1938 only draw in **EPSG:25833** (CRS:84 and EPSG:3857 return blank). `live/pastmaps.ts` got a `grid: 'utm33'`
+  mode: 256 px tiles on UTM squares (128 m … 8 km), each draped through `live/utm.ts` (Krüger series, tests/utm33.test.ts).
+  1953 stays on web-mercator tiles. 1938 covers parts of the outer city only (none in Mitte): transparent PNG.
+- UI: the Time drawer (T, the moon button) has a "Time travel" chip row (Today · 1928 · 1938 · 1953) instead of the old
+  dropdown, and "Hide today's buildings" (default on, `lb.pastHide`): sets the buildings' year uniform to -1, which hides
+  every building through the existing build-year test (shadows too). Landmark models and trees stay.
+- Tiles come straight from gdi.berlin.de (as the 1953 photos already did), like base map tiles; not through our server.
+- Ideas: a year slider with real building ages (Umweltatlas "Gebäudealter" WFS, to bake into /city/years/), 1990/1994 if
+  the Geoportal ever publishes their mosaics, a swipe/compare view.

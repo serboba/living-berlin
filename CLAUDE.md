@@ -198,6 +198,7 @@ Live, citywide congestion (floating car data) is **not** available as raw open d
 - Aircraft: adsb.lol (ODbL) / The OpenSky Network
 - Water levels: PEGELONLINE, Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV)
 - Trees, 3D buildings, traffic: Geoportal Berlin / Senatsverwaltung Berlin, Open Data
+- Historic aerial photographs 1928, 1938, 1953: Geoportal Berlin (dl-de/zero-2.0)
 - Base map: © OpenStreetMap contributors, OpenFreeMap
 - Food & drink, weekly markets: © OpenStreetMap contributors (ODbL), via Overpass API
 - EV charging stations: © OpenStreetMap contributors (ODbL), via Overpass API

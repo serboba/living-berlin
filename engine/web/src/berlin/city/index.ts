@@ -27,6 +27,13 @@ export const AERIAL_1953: PastMap = {
   id: 'aerial-1953', year: 1953, name: 'Aerial photographs of Berlin, 1953 (Luftbilder 1953, 1:22 000)', credit: 'Geoportal Berlin, dl-de/zero-2.0', b: [13.02, 52.31, 13.79, 52.69], z: [12, 18], photo: true,
   url: 'https://gdi.berlin.de/services/wms/luftbild_1953_22?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=c_luftbilder_1953_22_raster&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg',
 };
+/** 1928 and 1938, the same series at 1:4 000. Their WMS only draws in EPSG:25833, so the tiles are cut in that grid. 1938
+ * covers parts of the city only (not Mitte), so it comes as transparent PNG: where it has no photo, today's ground shows. */
+const WMS = (y: string, fmt: string) => `https://gdi.berlin.de/services/wms/luftbild_${y}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=c_luftbilder_${y}_raster&STYLES=&CRS=EPSG:25833&BBOX={bbox-epsg-25833}&WIDTH=256&HEIGHT=256&FORMAT=${fmt}`;
+export const AERIAL_1928: PastMap = { id: 'aerial-1928', year: 1928, name: 'Aerial photographs of Berlin, 1928 (Luftbilder 1928, 1:4 000)', credit: 'Geoportal Berlin, dl-de/zero-2.0', b: [13.05, 52.33, 13.77, 52.69], z: [12, 18], photo: true, grid: 'utm33', url: WMS('1928_04', 'image/jpeg') };
+export const AERIAL_1938: PastMap = { id: 'aerial-1938', year: 1938, name: 'Aerial photographs of parts of Berlin, 1938 (Luftbilder 1938, 1:4 000)', credit: 'Geoportal Berlin, dl-de/zero-2.0', b: [13.05, 52.33, 13.77, 52.69], z: [12, 18], photo: true, grid: 'utm33', url: WMS('1938_04', 'image/png&TRANSPARENT=true') };
+/** Oldest first: what the time-travel chips offer. */
+export const AERIALS = [AERIAL_1928, AERIAL_1938, AERIAL_1953];
 /** The whole divided city, for the Divided Berlin view. */
 const OVERVIEW = { x: toX(13.4), z: toZ(52.505), dist: 30000, az: 0, tilt: 38 };
 
@@ -52,8 +59,8 @@ export class BerlinCity {
     setTimeout(() => { const lb = (window as any).lb; if (lb) lb.city = this; }, 0);
   }
 
-  /** The 1953 photos join the engine's "ground in the past" list (a baked /city/past/maps.json, which Berlin has not, would replace the array). */
-  private addAerial() { if (!this.o.past.maps.some((m) => m.id === AERIAL_1953.id)) this.o.past.maps.push(AERIAL_1953); }
+  /** The air photographs join the engine's "ground in the past" list (a baked /city/past/maps.json, which Berlin has not, would replace the array). */
+  private addAerial() { const l = this.o.past.maps; for (const m of AERIALS) if (!l.some((q) => q.id === m.id)) l.push(m); l.sort((a, b) => a.year - b.year); }
   private frames = 0;
   private update() {
     if (++this.frames % 60 === 0) this.addAerial();

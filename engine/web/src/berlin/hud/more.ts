@@ -52,7 +52,7 @@ export interface MoreOptions {
   presets?: { key: string; name: string; area: string; go: () => void }[];
 }
 
-export const SHORTCUTS: [string, string][] = [['/', 'Search'], ['L', 'Layers'], ['P', 'Places & tours'], ['T', 'Time of day & playback'], ['M', 'Ambient mode'], ['H', 'Hide the interface'], ['U', 'Underground view'], ['N', 'Face north'], ['W A S D', 'Move'], ['Q E · R F', 'Turn · tilt'], ['Drag · right-drag', 'Pan · rotate and tilt'], ['Scroll · pinch', 'Zoom'], ['Double-click a vehicle', 'Ride along'], ['Esc', 'Close, stop following, deselect'], ['?', 'About']];
+export const SHORTCUTS: [string, string][] = [['/', 'Search'], ['L', 'Layers'], ['P', 'Places & tours'], ['T', 'Time, playback & time travel'], ['M', 'Ambient mode'], ['H', 'Hide the interface'], ['U', 'Underground view'], ['N', 'Face north'], ['W A S D', 'Move'], ['Q E · R F', 'Turn · tilt'], ['Drag · right-drag', 'Pan · rotate and tilt'], ['Scroll · pinch', 'Zoom'], ['Double-click a vehicle', 'Ride along'], ['Esc', 'Close, stop following, deselect'], ['?', 'About']];
 
 export function createMore(o: MoreOptions) {
   const run = async (f: Feature, close = true, args?: unknown[]) => {
