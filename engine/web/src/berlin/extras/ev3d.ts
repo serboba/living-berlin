@@ -7,6 +7,7 @@ import { toX, toZ } from '../../../../shared/geo.ts';
 import type { Engine } from '../../engine/engine.ts';
 import { layer } from '../../live/layers.ts';
 import type { Live } from '../../live/store.ts';
+import { focus } from '../transit/focus.ts';
 
 /** Out to this many metres a pixel the bolts show (about the whole of Berlin on a laptop screen). */
 const FAR = 40;
@@ -59,7 +60,8 @@ export class EvGlow {
     this.chk -= dt; const U = this.mat.uniforms, mpp = this.en.mpp, on = layer('ev').on;
     // (re)build when the stations arrive or change in number, and once more after the ground heights have loaded
     if (on && this.chk <= 0) { this.chk = 2; let c = 0; for (const e of this.live.entities.values()) if (e.source === 'charging') c++; if (c !== this.n || ++this.ground === 3) this.build(); }
-    const want = on && this.n > 0 ? 1 - Math.max(0, Math.min(1, (mpp - FAR * 0.7) / (FAR * 0.3))) : 0;
+    // a transit network view (U-Bahn only, …) greys the city out: the glows step aside with it
+    const want = on && this.n > 0 && focus.get() === 'all' ? 1 - Math.max(0, Math.min(1, (mpp - FAR * 0.7) / (FAR * 0.3))) : 0;
     this.a += (want - this.a) * Math.min(1, dt * 4); this.pts.visible = this.a > 0.01;
     U.uA.value = this.a; U.uMpp.value = mpp; U.uT.value = performance.now() / 1000; U.uNight.value = this.en.night; U.uPx.value = Math.min(2, devicePixelRatio || 1);
   }

@@ -12,6 +12,6 @@ describe('cinema mode scenes', () => {
     expect(SCENES[0].look?.past).toBeNull(); expect(SCENES.at(-1)!.look?.light).toBeNull();
   });
   it('plays for a few minutes', () => {
-    const t = SCENES.reduce((a, s) => a + s.hold + 5, 0); expect(t).toBeGreaterThan(150); expect(t).toBeLessThan(360);
+    const t = SCENES.reduce((a, s) => a + s.hold * 0.62 + 3.5, 0); expect(t).toBeGreaterThan(100); expect(t).toBeLessThan(360);
   });
 });

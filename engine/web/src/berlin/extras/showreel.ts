@@ -16,6 +16,8 @@ import { h } from '../../ui/dom.ts';
 import { focus, type FocusId } from '../transit/focus.ts';
 import { flightPose, flightSeconds, holdPose, hopFor, type CamPose } from './cine.ts';
 
+/** Pace of the film: holds and flights are scaled by these (1 = the scene's own length). */
+const HOLD = 0.62, FLY = 0.65;
 const P = (lon: number, lat: number, dist: number, az: number, tilt: number): CamPose => ({ x: toX(lon), z: toZ(lat), dist, az, tilt });
 
 export interface ReelDeps { en: Engine; live: Live; fleet: Fleet; app: App; clock: Clock; past: () => PastMaps | undefined; layersChanged: () => void }
@@ -44,8 +46,8 @@ const tidy = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^
 const rail = (t: Track) => (t.kind === 'subway' || t.kind === 'lightrail') && t.u !== 1;
 
 export const SCENES: Scene[] = [
-  { title: 'Living Berlin', text: 'A live 3D model of the city. Every train, tram, bus and plane you will see is real, moving where it is right now.', shot: P(13.404, 52.507, 26000, 352, 40), hold: 8, orbit: 0.6, look: { focus: 'all', past: null, light: null } },
-  { title: 'Alexanderplatz', text: 'The Fernsehturm, 368 m, built by East Berlin in 1969. The buildings come from Berlin’s official 3D city model.', shot: P(13.4094, 52.5208, 900, 32, 24), hold: 9, orbit: 2.2 },
+  { title: 'Living Berlin', text: 'A live 3D model of the city. Every train, tram, bus and plane you will see is real, moving where it is right now.', shot: P(13.404, 52.507, 26000, 352, 40), hold: 8, orbit: 0.6, look: { focus: 'all', past: null, light: null, off: ['ev'] } },
+  { title: 'Alexanderplatz', text: 'The Fernsehturm, 368 m, built by East Berlin in 1969. The buildings come from Berlin’s official 3D city model.', shot: P(13.4094, 52.5208, 1900, 32, 12), hold: 9, orbit: 1.6 },
   { title: 'U-Bahn', text: 'Nine lines, 175 stations. Each train is placed from the VBB timetable and its live delay, every few seconds.', shot: P(13.39, 52.505, 17000, 0, 52), hold: 9, orbit: 0.8, look: { focus: 'ubahn' } },
   { title: 'S-Bahn', text: 'The Ring around the centre and the Stadtbahn straight through it: Berlin’s backbone.', shot: P(13.39, 52.505, 21000, 15, 55), hold: 8, orbit: 0.8, look: { focus: 'sbahn' } },
   { title: 'Trams', text: 'Almost all of them in the East. West Berlin tore its trams out; the East kept them.', shot: P(13.45, 52.53, 15000, 20, 52), hold: 8, orbit: 0.8, look: { focus: 'tram' } },
@@ -72,7 +74,8 @@ export const SCENES: Scene[] = [
       return P(e.lon, e.lat, 600, 30, 28);
     }, hold: 8, orbit: 2, look: { on: ['markets'] },
   },
-  { title: 'Tempelhofer Feld', text: 'The airport of the Berlin Airlift, closed in 2008 and left open as a park.', shot: P(13.4015, 52.4738, 4200, 348, 34), hold: 8, orbit: 1 },
+  { title: 'EV charging', text: 'About 2,000 public charging stations from OpenStreetMap. The bigger glows are fast chargers, 50 kW and up.', shot: P(13.40, 52.505, 9000, 20, 42), hold: 7, orbit: 0.8, look: { on: ['ev'], off: ['markets'] } },
+  { title: 'Tempelhofer Feld', text: 'The airport of the Berlin Airlift, closed in 2008 and left open as a park.', shot: P(13.4015, 52.4738, 4200, 348, 34), hold: 8, orbit: 1, look: { on: ['markets'], off: ['ev'] } },
   {
     title: 'Planes', text: (c) => { const p = (c.pick?.e.props ?? {}) as any; return `${c.pick?.e.label ?? 'A plane'}${p.typeName ? ', ' + p.typeName : ''}${p.from && p.to ? `, ${p.from} to ${p.to}` : ''}: at its real height, from adsb.lol.`; },
     shot: (c) => { const t = pickTrack(c, (t) => t.kind === 'aircraft' && t.y > 30 && t.y < 2500 && near(t, 25000)); return t ? { x: t.x, z: t.z, dist: 1600, az: t.hd + 35, tilt: 18 } : null; },
@@ -137,8 +140,8 @@ export class Showreel {
     for (; i < SCENES.length; i++) {
       const sc = SCENES[i], ctx: Ctx = { d }; const b = typeof sc.shot === 'function' ? sc.shot(ctx) : sc.shot; if (!b) continue;
       rig.stopFollow(); rig.drift = 0; this.apply(lookAt(i));
-      const a = { ...rig.pose } as CamPose, T = i === 0 && !this.run ? 4 : flightSeconds(a, b);
-      this.run = { i, ctx, phase: 'fly', t: 0, T, a, b, hop: hopFor(a, b), hold: sc.hold, orbit: sc.orbit ?? 0, followed: false };
+      const a = { ...rig.pose } as CamPose, T = i === 0 && !this.run ? 3 : Math.max(1.8, flightSeconds(a, b) * FLY);
+      this.run = { i, ctx, phase: 'fly', t: 0, T, a, b, hop: hopFor(a, b), hold: sc.hold * HOLD, orbit: sc.orbit ?? 0, followed: false };
       this.caption(sc.title, typeof sc.text === 'function' ? sc.text(ctx) : sc.text);
       return;
     }
@@ -161,7 +164,7 @@ export class Showreel {
   private caption(title: string, text: string) {
     const [t, s] = [this.box.firstElementChild as HTMLElement, this.box.lastElementChild as HTMLElement];
     this.box.classList.remove('on');
-    setTimeout(() => { if (!this.run) return; t.textContent = title; s.textContent = text; this.box.classList.add('on'); }, 600);
+    setTimeout(() => { if (!this.run) return; t.textContent = title; s.textContent = text; this.box.classList.add('on'); }, 350);
   }
 
   private frame(dt: number) {
@@ -177,7 +180,7 @@ export class Showreel {
       else if (!rig.follow) r.followed = false; // the vehicle ended its trip: hold where we are
       if (r.t >= r.hold) { this.go(r.i + 1); return; }
     }
-    const done = SCENES.slice(0, r.i).reduce((s, q) => s + q.hold + 5, 0) + (r.phase === 'hold' ? r.t + 5 : (r.t / r.T) * 5), all = SCENES.reduce((s, q) => s + q.hold + 5, 0);
+    const done = SCENES.slice(0, r.i).reduce((s, q) => s + q.hold * HOLD + 3.5, 0) + (r.phase === 'hold' ? r.t + 3.5 : (r.t / r.T) * 3.5), all = SCENES.reduce((s, q) => s + q.hold * HOLD + 3.5, 0);
     (this.bar.firstElementChild as HTMLElement).style.width = `${Math.min(100, (done / all) * 100).toFixed(2)}%`;
   }
 }
