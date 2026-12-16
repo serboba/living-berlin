@@ -27,6 +27,8 @@ const KEYS: { a: number; sun: number[]; sky: number[]; gnd: number[]; hor: numbe
   { a: 28, sun: [2.95, 2.48, 1.92], sky: [0.38, 0.46, 0.56], gnd: [0.27, 0.245, 0.215], hor: [0.80, 0.85, 0.88], zen: [0.28, 0.51, 0.77] },
   { a: 60, sun: [2.7, 2.46, 2.1], sky: [0.45, 0.55, 0.66], gnd: [0.30, 0.28, 0.25], hor: [0.78, 0.86, 0.92], zen: [0.26, 0.50, 0.78] },
 ];
+/** Set by cinema mode (berlin/extras/showreel.ts): keep the air clear so the city reads from far away. */
+export const AIR = { clear: false };
 export interface SkyState { alt: number; night: number; sunAlt: number; phase: number }
 export function applySky(ms: number, w: WeatherLike, season: { leaf: number; autumn: number; spring: number; grass: number; snow: number; wet: number }): SkyState {
   const { sun, moon, illum, phase } = sunMoon(ms), a = sun.alt; let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1].a < a) i++;
@@ -40,6 +42,7 @@ export function applySky(ms: number, w: WeatherLike, season: { leaf: number; aut
   const fogc = gray(ho, thick * 0.8 + 0.1, 0.92 - thick * 0.12).map((v, j) => v * (0.72 - tw) + ze[j] * (0.28 + tw)); U.uFogCol.value.fromArray(fogc);
   const vis = w.visibilityM ?? 16000; // lighter than before: the city should stay readable in rain and mist (only real fog thickens it much)
   U.uHaze.value = Math.min(0.55, S(6000, 300, vis) * 0.4 + (w.wx === 'fog' ? 0.15 : 0)); U.uFogDen.value = 0.000012 + S(8000, 400, vis) * 0.00011 + thick * 0.000005;
+  if (AIR.clear) { U.uHaze.value = 0; U.uFogDen.value = 0.000008; } // cinema mode: a clear day's air, whatever the weather
   dir(moon.alt, moon.az, U.uMoonDir.value); U.uMoon.value = S(-2, 12, moon.alt) * illum * (1 - thick * 0.9) * (1 - day);
   const lampThr = S(3.5, -3.5, a + (thick > 0.6 ? -2.5 : 0)); /* the city lights up through sunset, earlier under heavy cloud */ U.uLamps.value = lampThr; U.uNight.value = S(0, -10, a); U.uCloud.value = cl;
   U.uLeaf.value = season.leaf; U.uAutumn.value = season.autumn; U.uSpring.value = season.spring; U.uGrass.value = season.grass; U.uSnow.value = season.snow; U.uWet.value = season.wet;

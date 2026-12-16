@@ -21,7 +21,9 @@ interface AircraftData { now: number; aircraft: Aircraft[]; keyed: boolean; inte
 
 const AIRPORT = CITY.airport, GEOID = AIRPORT?.geoidM ?? 0;
 /** Longest a position is dead-reckoned past its fix. */
-const MAX_DR = 200e3;
+const MAX_DR = 15 * 60e3; // when adsb.lol is over quota the Worker serves its last snapshot: keep the planes flying on it for a while
+/** A plane reckoned this far (km) from the middle of Berlin has left the map: drop it. */
+const MAX_KM = 75;
 /** ADS-B emitter category A7 is rotorcraft. */
 const isHeli = (a: Aircraft) => a.cat === 'A7';
 
@@ -59,6 +61,7 @@ function reckon(e: Entity, now: number): Entity | null {
   if (e.props.onGround || dt <= 1 || dt * 1000 > MAX_DR || !e.speed || e.heading == null) return null;
   const h = (e.heading * Math.PI) / 180, d = e.speed * dt, vr = Number(e.props.vr ?? 0);
   const lat = e.lat + (Math.cos(h) * d) / 111_320, lon = e.lon + (Math.sin(h) * d) / (111_320 * Math.cos((e.lat * Math.PI) / 180));
+  if (Math.hypot((lat - 52.52) * 111.32, (lon - 13.405) * 67.9) > MAX_KM) return null;
   return { ...e, lat, lon, alt: e.alt == null ? undefined : Math.max(0, Math.round(e.alt + vr * Math.min(dt, 120))), t: now, basis: 'estimated' };
 }
 
@@ -73,7 +76,7 @@ export default defineAdapter<[AircraftData]>({
   staleAfterMs: 10 * 60e3,
   map([f], { now }) {
     if (!f?.data) return f ? { entities: [] } : undefined; // the Worker answered with no data: nothing to show
-    const d = f.data, keep = Math.max(d.intervalMs, 15e3) * 2 + 60e3, next = new Map<string, Entity>();
+    const d = f.data, keep = MAX_DR, next = new Map<string, Entity>();
     // A fix we already had (the Worker has not polled since) stays where tick() has carried it, instead of jumping back.
     const out = d.aircraft.map((a) => { const e = toEntity(a, a.t + keep); next.set(e.id, e); return fixes.get(e.id)?.t === e.t ? reckon(e, now) ?? e : e; });
     fixes.clear(); for (const [k, e] of next) fixes.set(k, e);

@@ -14,18 +14,19 @@ import type { App } from '../../ui/app.ts';
 import type { Clock } from '../../ui/clock.ts';
 import { h } from '../../ui/dom.ts';
 import { focus, type FocusId } from '../transit/focus.ts';
+import { AIR } from '../../engine/sky.ts';
 import { flightPose, flightSeconds, holdPose, hopFor, type CamPose } from './cine.ts';
 
 /** Pace of the film: holds and flights are scaled by these (1 = the scene's own length). */
 const HOLD = 0.62, FLY = 0.65;
 /** Icons that help when exploring but clutter a film: off for the whole tour (a scene may switch one back on). */
-const CLUTTER = ['ev', 'roads', 'construction', 'landmarks', 'museums', 'viewpoints', 'food', 'buoys', 'sky', 'weatheralerts', 'air-sensors', 'bikes', 'zones'];
+const CLUTTER = ['clouds', 'wall', 'wallpieces', 'divided', 'markets', 'ev', 'roads', 'construction', 'landmarks', 'museums', 'viewpoints', 'food', 'buoys', 'sky', 'weatheralerts', 'air-sensors', 'bikes', 'zones'];
 const P = (lon: number, lat: number, dist: number, az: number, tilt: number): CamPose => ({ x: toX(lon), z: toZ(lat), dist, az, tilt });
 
 export interface ReelDeps { en: Engine; live: Live; fleet: Fleet; app: App; clock: Clock; past: () => PastMaps | undefined; layersChanged: () => void }
 
 /** What a scene sets: layers on or off, the network view, a historic map, the light hour. Unset means "as before". */
-interface Look { on?: string[]; off?: string[]; focus?: FocusId; past?: string | null; light?: number | null; trails?: boolean }
+interface Look { /** let the real weather's haze and fog show (off by default: clear air) */ weather?: boolean; on?: string[]; off?: string[]; focus?: FocusId; past?: string | null; light?: number | null; trails?: boolean }
 export interface Scene {
   title: string; text: string | ((c: Ctx) => string);
   /** the camera shot, or a function that finds one (null skips the scene) */
@@ -59,14 +60,14 @@ export const SCENES: Scene[] = [
     shot: (c) => { const t = pickTrack(c, (t) => rail(t) && near(t, 5000)); return t ? { x: t.x, z: t.z, dist: 700, az: t.hd + 40, tilt: 26 } : null; },
     follow: (c) => (c.pick ? { id: c.pick.e.id, dist: 520, tilt: 22 } : null), hold: 14, look: { focus: 'all', trails: true },
   },
-  { title: 'Brandenburger Tor', text: 'Pariser Platz, Unter den Linden behind it. From 1961 to 1989 the Wall ran just west of the gate.', shot: P(13.3777, 52.5163, 650, 84, 22), hold: 9, orbit: 2, look: { trails: false } },
+  { title: 'Brandenburger Tor', text: 'Pariser Platz, Unter den Linden behind it. From 1961 to 1989 the Wall ran just west of the gate.', shot: P(13.3777, 52.5163, 650, 84, 22), hold: 9, orbit: 2, look: { trails: false, on: ['wall'] } },
   { title: 'Museum Island', text: 'Five museums between two arms of the Spree, and the Berliner Dom.', shot: P(13.3985, 52.5195, 1500, 200, 46), hold: 7, orbit: 1 },
   { title: 'Time travel: 1928', text: 'Aerial photographs from the Geoportal Berlin, laid on the ground. Today’s buildings are hidden.', shot: P(13.3985, 52.5195, 1500, 200, 52), hold: 9, orbit: 1, look: { past: 'aerial-1928' } },
   { title: '1953', text: 'Eight years after the war: the Schloss is a ruin, soon to be blown up by the GDR.', shot: P(13.3985, 52.5195, 1500, 220, 52), hold: 8, orbit: 1, look: { past: 'aerial-1953' } },
   { title: 'Today', text: 'Back to the present, with the rebuilt Schloss as the Humboldt Forum.', shot: P(13.3985, 52.5195, 1400, 240, 40), hold: 6, orbit: 1.2, look: { past: null } },
   { title: 'Potsdamer Platz', text: 'No man’s land until 1989, rebuilt in the 1990s. The line on the ground marks where the Wall stood.', shot: P(13.3759, 52.5094, 900, 322, 26), hold: 9, orbit: 1.8, look: { on: ['wall', 'wallpieces'] } },
   { title: 'Divided Berlin', text: 'The four sectors, 1945 to 1990. West Berlin was an island inside the GDR.', shot: P(13.4, 52.505, 30000, 0, 40), hold: 10, orbit: 0.4, look: { on: ['divided', 'wall'] } },
-  { title: 'East Side Gallery', text: '1.3 km of the Wall along the Spree, painted by artists from all over the world in 1990.', shot: P(13.4396, 52.5050, 800, 120, 24), hold: 9, orbit: 1.6, look: { off: ['divided'] } },
+  { title: 'East Side Gallery', text: '1.3 km of the Wall along the Spree, painted by artists from all over the world in 1990.', shot: P(13.4396, 52.5050, 800, 120, 24), hold: 9, orbit: 1.6, look: { on: ['wallpieces'] } },
   { title: 'Oberbaumbrücke', text: 'Kreuzberg meets Friedrichshain; the U1 crosses the river on the upper deck.', shot: P(13.4456, 52.5018, 700, 122, 26), hold: 8, orbit: 1.6 },
   {
     title: 'Christmas markets', text: (c) => `${c.place?.label ?? 'A Christmas market'}: the city’s Christmas and weekly markets, with their opening hours.`,
@@ -76,23 +77,24 @@ export const SCENES: Scene[] = [
       return P(e.lon, e.lat, 600, 30, 28);
     }, hold: 8, orbit: 2, look: { on: ['markets'] },
   },
-  { title: 'EV charging', text: 'About 2,000 public charging stations from OpenStreetMap. The bigger glows are fast chargers, 50 kW and up.', shot: P(13.40, 52.505, 9000, 20, 42), hold: 7, orbit: 0.8, look: { on: ['ev'], off: ['markets'] } },
-  { title: 'Tempelhofer Feld', text: 'The airport of the Berlin Airlift, closed in 2008 and left open as a park.', shot: P(13.4015, 52.4738, 4200, 348, 34), hold: 8, orbit: 1, look: { on: ['markets'], off: ['ev'] } },
+  { title: 'EV charging', text: 'About 2,000 public charging stations from OpenStreetMap. The bigger glows are fast chargers, 50 kW and up.', shot: P(13.40, 52.505, 9000, 20, 42), hold: 7, orbit: 0.8, look: { on: ['ev'] } },
+  { title: 'Tempelhofer Feld', text: 'The airport of the Berlin Airlift, closed in 2008 and left open as a park.', shot: P(13.4015, 52.4738, 4200, 348, 34), hold: 8, orbit: 1, look: {} },
   {
     title: 'Planes', text: (c) => { const p = (c.pick?.e.props ?? {}) as any; return `${c.pick?.e.label ?? 'A plane'}${p.typeName ? ', ' + p.typeName : ''}${p.from && p.to ? `, ${p.from} to ${p.to}` : ''}: at its real height, from adsb.lol.`; },
     shot: (c) => { const t = pickTrack(c, (t) => t.kind === 'aircraft' && t.y > 30 && t.y < 2500 && near(t, 25000)); return t ? { x: t.x, z: t.z, dist: 1600, az: t.hd + 35, tilt: 18 } : null; },
     follow: (c) => (c.pick ? { id: c.pick.e.id, dist: 1300, tilt: 16 } : null), hold: 11,
   },
-  { title: 'Weather', text: 'Clouds from the DWD ICON forecast and the rain radar of the last two hours, updated every five minutes.', shot: P(13.4, 52.5, 42000, 0, 30), hold: 9, orbit: 0.6, look: { on: ['radar', 'clouds'] } },
-  { title: 'Night', text: 'The sun, the light and the sky follow the real time of day. Here is Mitte after dark.', shot: (c) => (c.d.en.night > 0.5 ? null : P(13.401, 52.516, 3200, 250, 22)), hold: 9, orbit: 1.2, look: { off: ['radar'], light: 20.5 } },
+  { title: 'Weather', text: 'Clouds from the DWD ICON forecast and the rain radar of the last two hours, updated every five minutes.', shot: P(13.4, 52.5, 42000, 0, 30), hold: 9, orbit: 0.6, look: { on: ['radar', 'clouds'], weather: true } },
+  { title: 'Night', text: 'The sun, the light and the sky follow the real time of day. Here is Mitte after dark.', shot: (c) => (c.d.en.night > 0.5 ? null : P(13.401, 52.516, 3200, 250, 22)), hold: 9, orbit: 1.2, look: { light: 20.5 } },
   { title: 'Living Berlin', text: 'living-berlin.pages.dev · open data from VBB, DWD, Geoportal Berlin, adsb.lol, nextbike and OpenStreetMap.', shot: P(13.404, 52.507, 24000, 10, 38), hold: 10, orbit: 0.6, look: { light: null } },
 ];
 
 /** The state at scene i: every look up to it, in order (so a jump lands on the same state as playing through). */
 function lookAt(i: number): Look {
-  const on = new Set<string>(), off = new Set<string>(), out: Look = {};
-  for (const sc of SCENES.slice(0, i + 1)) { const l = sc.look; if (!l) continue; for (const x of l.on ?? []) { on.add(x); off.delete(x); } for (const x of l.off ?? []) { on.delete(x); off.add(x); } for (const k of ['focus', 'past', 'light', 'trails'] as const) if (l[k] !== undefined) (out as any)[k] = l[k]; }
-  out.on = [...on]; out.off = [...off]; return out;
+  const out: Look = {};
+  for (const sc of SCENES.slice(0, i + 1)) { const l = sc.look; if (!l) continue; for (const k of ['focus', 'past', 'light', 'trails'] as const) if (l[k] !== undefined) (out as any)[k] = l[k]; }
+  // layers are the scene's own: the clutter is off, and a scene switches on only what it is about
+  const own = SCENES[i]?.look; out.on = own?.on ?? []; out.off = [...CLUTTER.filter((x) => !out.on!.includes(x)), ...(own?.off ?? [])]; out.weather = !!own?.weather; return out;
 }
 
 interface Saved { layers: Record<string, boolean>; focus: FocusId; past: string | null; light: number | null; trails: boolean }
@@ -124,14 +126,16 @@ export class Showreel {
     this.saved = { layers: Object.fromEntries(LAYERS.map((l) => [l.id, l.on])), focus: focus.get(), past: d.past()?.current?.id ?? null, light: d.clock.lightOffset, trails: d.fleet.trails };
     document.body.classList.add('xx-cinema-on');
     const prev = d.en.rig.onUser; d.en.rig.onUser = () => { prev?.(); if (this.run) this.stop(); };
-    this.restoreUser = () => { d.en.rig.onUser = prev; };
+    // while the film shows one network, the other modes' vehicles are hidden, not greyed: only the network shines
+    const show = d.fleet.show; d.fleet.show = (t) => show(t) && !(focus.get() !== 'all' && t.e.source === 'transit' && d.fleet.dim(t));
+    this.restoreUser = () => { d.en.rig.onUser = prev; d.fleet.show = show; };
     this.go(0);
   }
   private restoreUser = () => {};
 
   stop() {
     if (!this.run) return; const d = this.d, s = this.saved; this.run = null; this.restoreUser();
-    d.en.rig.stopFollow(); d.en.rig.drift = 0; document.body.classList.remove('xx-cinema-on'); this.box.classList.remove('on');
+    AIR.clear = false; d.en.rig.stopFollow(); d.en.rig.drift = 0; document.body.classList.remove('xx-cinema-on'); this.box.classList.remove('on');
     if (s) { for (const l of LAYERS) if (l.id in s.layers) l.on = s.layers[l.id]; saveLayers(); d.layersChanged(); focus.set(s.focus); d.past()?.show(s.past); d.clock.setLight(s.light); d.fleet.trails = s.trails; }
     this.saved = null; d.app.say('Cinema mode ended');
   }
@@ -161,6 +165,7 @@ export class Showreel {
     if (l.past !== undefined) d.past()?.show(l.past);
     if (l.light !== undefined) d.clock.setLight(l.light);
     if (l.trails !== undefined) d.fleet.trails = l.trails;
+    AIR.clear = !l.weather;
   }
 
   private caption(title: string, text: string) {

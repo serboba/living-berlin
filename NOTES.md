@@ -1113,3 +1113,14 @@ Still to do, in order:
 - **EV charging:**
   - `berlin/extras/ev3d.ts` draws every station (about 2,000) as a glowing green bolt that breathes slowly. Fast chargers (50 kW and up) are bigger. The bolts are brighter at night and stay visible out to the whole city (up to about 40 m a pixel).
   - The clickable glyphs now show from 6 m a pixel instead of 2.6, in a brighter green.
+
+### Cinema mode, round 2
+
+- **One look per scene:** each scene now switches on only the layers it is about. The Wall shows only at Brandenburger Tor, Potsdamer Platz, Divided Berlin and East Side Gallery; markets, EV and radar/clouds each show only in their own scene. The exploring icons stay off throughout.
+- **Clear air:** while the film plays, `AIR.clear` in `engine/sky.ts` drops the weather's haze and fog. The Weather scene lets the real weather show.
+- **Network scenes:**
+  - The other modes' vehicles are hidden instead of greyed (film only; the normal network view is unchanged).
+  - Vehicle markers stay full strength and are 45% bigger in any network view, so a train stands out on its own glowing line.
+  - Every vehicle marker has a slow pulse.
+- **Tours as films:** the tour bar's Back and Next restart the film from that stop (`Extras.film(tourId, from)`). Before, the film's own timeline kept the camera where it was.
+- **Planes when adsb.lol is over quota:** the Worker serves its last snapshot. The browser now keeps dead-reckoning each plane on its last track, speed and climb for up to 15 minutes (was about 7), marked "estimated", and drops planes that fly more than 75 km out.

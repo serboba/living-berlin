@@ -72,7 +72,7 @@ export const toggleRadarPlay = () => radarLoop.setPlaying(!radarLoop.playing);
 
 export class Extras {
   private player: { a: CamPose; b: CamPose; t: number; T: number; hop: number; then?: () => void } | null = null;
-  private filmRun: { tour: string; f: Film; t: number; stop: number } | null = null;
+  private filmRun: { tour: string; f: Film; t: number; stop: number; idx: number[] } | null = null;
   private fly = false; private lastUser = 0; private tourKey = ''; private vp: Viewpoints3D; private zones: Zones3D; private tilt3D = 40;
   private bar = h('div', { id: 'xx-vpbar', hidden: true }); private more: HTMLElement | null = null;
   constructor(public en: Engine, private live: Live, public d: Deps) {
@@ -118,17 +118,23 @@ export class Extras {
   }
 
   // ------------------------------------------------------------ tours as films
-  film(tourId: string) {
+  /** Play a tour as a film, from stop `from` on (the tour bar's Back and Next restart it there). */
+  film(tourId: string, from = 0) {
     const T = this.d.tours, t = T.tours.find((x) => x.id === tourId); if (!t) { this.d.app.say('The tours are still loading'); return; }
     this.flythrough(false); this.d.app.setAmbient(false);
-    const shots = t.stops.map((_, i) => this.shotOf(tourId, i)!).filter(Boolean);
-    const f = planFilm({ ...this.en.rig.pose }, shots, t.stops.map((s) => readSeconds(s.t)), TOUR_ORBIT);
-    this.filmRun = { tour: tourId, f, t: 0, stop: -1 }; this.tourKey = `${tourId}:0`; document.body.classList.add('xx-filming');
-    this.d.app.say(`${t.title}: a film of ${t.stops.length} stops. Touch the map to take over.`);
+    const idx = t.stops.map((_, i) => i).filter((i) => i >= from && this.shotOf(tourId, i)), shots = idx.map((i) => this.shotOf(tourId, i)!);
+    if (!shots.length) return;
+    const f = planFilm({ ...this.en.rig.pose }, shots, idx.map((i) => readSeconds(t.stops[i].t)), TOUR_ORBIT);
+    this.filmRun = { tour: tourId, f, t: 0, stop: -1, idx }; this.tourKey = `${tourId}:${idx[0]}`; document.body.classList.add('xx-filming');
+    if (from === 0) this.d.app.say(`${t.title}: a film of ${t.stops.length} stops. Touch the map to take over.`);
   }
   private filmStep(dt: number) {
-    const r = this.filmRun!, at = filmAt(r.f, (r.t += dt));
-    if (at.stop !== r.stop) { r.stop = at.stop; this.tourKey = `${r.tour}:${at.stop}`; this.d.app.tour(r.tour, at.stop); this.tourKey = `${r.tour}:${at.stop}`; }
+    const r = this.filmRun!, T = this.d.tours;
+    // the visitor pressed Back or Next in the tour bar: carry on the film from that stop
+    if (r.stop >= 0 && T.current?.id === r.tour && T.at !== r.idx[r.stop]) { this.film(r.tour, T.at); return; }
+    if (r.stop >= 0 && !T.current) { this.stopFilm(); return; } // the tour was ended
+    const at = filmAt(r.f, (r.t += dt));
+    if (at.stop !== r.stop) { r.stop = at.stop; const n = r.idx[at.stop]; this.tourKey = `${r.tour}:${n}`; this.d.app.tour(r.tour, n); this.tourKey = `${r.tour}:${n}`; }
     this.en.rig.snap(at.pose);
     if (at.done) { this.stopFilm(); this.en.rig.drift = TOUR_ORBIT; }
   }
