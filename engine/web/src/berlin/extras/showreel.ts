@@ -18,6 +18,8 @@ import { flightPose, flightSeconds, holdPose, hopFor, type CamPose } from './cin
 
 /** Pace of the film: holds and flights are scaled by these (1 = the scene's own length). */
 const HOLD = 0.62, FLY = 0.65;
+/** Icons that help when exploring but clutter a film: off for the whole tour (a scene may switch one back on). */
+const CLUTTER = ['ev', 'roads', 'construction', 'landmarks', 'museums', 'viewpoints', 'food', 'buoys', 'sky', 'weatheralerts', 'air-sensors', 'bikes', 'zones'];
 const P = (lon: number, lat: number, dist: number, az: number, tilt: number): CamPose => ({ x: toX(lon), z: toZ(lat), dist, az, tilt });
 
 export interface ReelDeps { en: Engine; live: Live; fleet: Fleet; app: App; clock: Clock; past: () => PastMaps | undefined; layersChanged: () => void }
@@ -46,7 +48,7 @@ const tidy = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^
 const rail = (t: Track) => (t.kind === 'subway' || t.kind === 'lightrail') && t.u !== 1;
 
 export const SCENES: Scene[] = [
-  { title: 'Living Berlin', text: 'A live 3D model of the city. Every train, tram, bus and plane you will see is real, moving where it is right now.', shot: P(13.404, 52.507, 26000, 352, 40), hold: 8, orbit: 0.6, look: { focus: 'all', past: null, light: null, off: ['ev'] } },
+  { title: 'Living Berlin', text: 'A live 3D model of the city. Every train, tram, bus and plane you will see is real, moving where it is right now.', shot: P(13.404, 52.507, 26000, 352, 40), hold: 8, orbit: 0.6, look: { focus: 'all', past: null, light: null, off: CLUTTER } },
   { title: 'Alexanderplatz', text: 'The Fernsehturm, 368 m, built by East Berlin in 1969. The buildings come from Berlin’s official 3D city model.', shot: P(13.4094, 52.5208, 1900, 32, 12), hold: 9, orbit: 1.6 },
   { title: 'U-Bahn', text: 'Nine lines, 175 stations. Each train is placed from the VBB timetable and its live delay, every few seconds.', shot: P(13.39, 52.505, 17000, 0, 52), hold: 9, orbit: 0.8, look: { focus: 'ubahn' } },
   { title: 'S-Bahn', text: 'The Ring around the centre and the Stadtbahn straight through it: Berlin’s backbone.', shot: P(13.39, 52.505, 21000, 15, 55), hold: 8, orbit: 0.8, look: { focus: 'sbahn' } },
