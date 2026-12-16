@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SCENES } from '../engine/web/src/berlin/extras/showreel.ts';
+// loaded by a computed path so the root typecheck (tsconfig.json, DOM typings of its own) does not pull in the engine's
+// UI code, which is checked by engine/tsconfig.json
+const path: string = '../engine/web/src/berlin/extras/showreel.ts';
+const { SCENES } = (await import(path)) as { SCENES: { title: string; text: unknown; hold: number; look?: { past?: string | null; light?: number | null } }[] };
 
 describe('cinema mode scenes', () => {
   it('every scene has a title, a text and a hold', () => {
