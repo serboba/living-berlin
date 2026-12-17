@@ -8,7 +8,7 @@ export interface Settings {
 /** What each tier spends. Light, palette and motion are the same everywhere; density, reach and resolution change. */
 export const SETTINGS: Record<Tier, Settings> = {
   high: { dpr: 2, maxPx: 8.3e6, minScale: 0.72, ao: true, refl: true, samples: 4, shadow: 6144, city: 1, budget: 640e6, drops: 9000, dof: 1 },
-  medium: { dpr: 2, maxPx: 3.0e6, minScale: 0.7, ao: true, refl: true, samples: 4, shadow: 2048, city: 0.72, budget: 320e6, drops: 6000, dof: 1 },
+  medium: { dpr: 2, maxPx: 3.0e6, minScale: 0.7, ao: true, refl: true, samples: 2, shadow: 2048, city: 0.72, budget: 320e6, drops: 6000, dof: 1 },
   low: { dpr: 1.5, maxPx: 2.1e6, minScale: 0.65, ao: false, refl: false, samples: 2, shadow: 2048, city: 0.5, budget: 160e6, drops: 3500, dof: 0.8 },
   mini: { dpr: 1.5, maxPx: 1.5e6, minScale: 0.55, ao: false, refl: false, samples: 0, shadow: 1024, city: 0.36, budget: 80e6, drops: 1800, dof: 0 },
 };

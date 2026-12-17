@@ -103,7 +103,7 @@ export class App {
   follow() {
     if (this.sel?.t !== 'entity') return; const id = this.sel.id, rig = this.en.rig, t = this.fleet.tracks.get(id);
     if (!t) { rig.startFollow(() => this.fleet.pos(id)); this.refreshPanel(true); return; }
-    const air = t.kind === 'aircraft' || t.kind === 'helicopter', W = this.en.canvas.clientWidth || innerWidth, H = this.en.canvas.clientHeight || innerHeight;
+    const air = t.kind === 'aircraft' || t.kind === 'helicopter', W = this.en.cssW || innerWidth, H = this.en.cssH || innerHeight;
     const pitch = air ? FOLLOW_AIR_PITCH : followPitch(90 - rig.pose.tilt), fr = frameVehicle({ lengthM: this.vehicleLength(t), viewW: W, viewH: H, inset: this.cardInset(), pitchDeg: pitch, air });
     const D = (m: number) => distForMpp(m, H, rig.cam.fov);
     let off = fr.offset, offT = 0;

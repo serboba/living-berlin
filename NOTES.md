@@ -1137,3 +1137,27 @@ Still to do, in order:
   one request per 15 min.
 - README: the source table listed 3 sources. It now lists every live feed with its host and polling interval, and
   every baked dataset; DATA_LICENSES.md stays the licence reference.
+
+## Performance pass, round 1 (engine)
+
+Measured headless (SwiftShader, Medium tier, 1100×650, Mitte at 3 km, 15:30 light), triangles per frame:
+
+| | before | after |
+|---|---|---|
+| Shadow pass | 4.04 M | 2.18 M |
+| Main pass | 4.10 M | 3.71 M |
+
+- Tree shadows were the largest single cost (2.27 M triangles, more than the visible trees). The shadow pass now draws
+  the 20-triangle crown instead of the 330-triangle one whenever a shadow texel is coarser than 35 cm (0.41 M).
+- Far 4 km building tiles drew every vertex even where near 1 km tiles covered them (only the pixels were masked).
+  Their triangles are now sorted by 1 km cell at load and drawn as runs of unmasked cells (`byCell`/`farRuns` in
+  tiles.ts), in the main, shadow and reflection passes.
+- The shadow map is redrawn at most every other frame while the view moves (it covers well beyond the screen).
+- `en.mpp` and ~15 per-frame callers read `canvas.clientWidth/Height`, forcing a layout after every DOM write.
+  The size is now kept by `resize()` (`en.cssW/cssH`).
+- The Christmas-market trees were rebuilt (new buffers, upload) on about half the frames as a drifting camera nudged
+  their scale; a 6 % hysteresis makes it 2 rebuilds in 30 frames (markets.update 1.8 → 0.3 ms).
+- Medium tier: MSAA 4× → 2× (half the multisample bandwidth on the HDR target; High keeps 4×).
+
+Screenshots before/after at the same pose are identical apart from live labels. There is no GPU here, so the fps
+effect on real hardware is not measured; the honest expectation is "noticeably smoother on integrated GPUs", not 100×.

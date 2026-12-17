@@ -95,7 +95,7 @@ export class Markets3D {
   update() {
     this.group.visible = this.on; if (!this.on || !this.data) return;
     this.evaluate(this.lightTime());
-    const s = this.treeScale(), mpp = this.en.mpp; if (s !== this.scale) { this.scale = s; this.dirty = true; }
+    const s = this.treeScale(), mpp = this.en.mpp; if (Math.abs(s / this.scale - 1) > 0.06) { this.scale = s; this.dirty = true; } /* a drifting camera nudges the scale every frame; rebuilding for each nudge re-uploads every market */
     const showWeekly = mpp < 9; if (showWeekly !== this.beams.visible) { this.beams.visible = showWeekly; this.dirty = true; }
     if (this.dirty) this.rebuild();
   }

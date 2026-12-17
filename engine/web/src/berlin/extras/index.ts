@@ -82,7 +82,7 @@ export class Extras {
     radarTimeline(radarLoop, () => layer('radar').on && !d.app.ambient);
     addEventListener('keydown', (e) => this.key(e), true);
     en.canvas.addEventListener('click', (e) => this.click(e), true);
-    addEventListener('hashchange', () => { const p = parseCameraHash(location.hash, en.canvas.clientHeight || innerHeight); if (p && location.hash !== this.hash()) en.rig.flyTo(p); });
+    addEventListener('hashchange', () => { const p = parseCameraHash(location.hash, en.cssH || innerHeight); if (p && location.hash !== this.hash()) en.rig.flyTo(p); });
     this.addViews(); this.hookWelcome();
     // the HUD (berlin/hud/more.ts) has its own More drawer that calls the exported functions below; without it, ours
     setTimeout(() => this.mountMore(), 1500);
@@ -112,7 +112,7 @@ export class Extras {
 
   /** The camera shot of a tour stop: its classic per-stop shot, or for the viewpoints a three-quarter view. */
   private shotOf(tourId: string, i: number): CamPose | null {
-    const H = this.en.canvas.clientHeight || innerHeight;
+    const H = this.en.cssH || innerHeight;
     if (tourId === 'viewpoints') { const v = VIEWPOINTS[i]; return v ? overviewPose(v) : null; }
     const s = TOURS.find((t) => t.id === tourId)?.stops[i]; return s ? shotPose(s, H) : null;
   }
@@ -144,8 +144,8 @@ export class Extras {
 
   // ------------------------------------------------------------ camera
   toggle2D() { const g = this.en.rig.goal; if (g.tilt > 80) this.en.rig.flyTo({ tilt: this.tilt3D }, 0.9); else { this.tilt3D = g.tilt; this.en.rig.flyTo({ tilt: 89 }, 0.9); } this.syncMore(); }
-  preset(key: string) { const p = PRESETS.find((q) => q.key === key); if (!p) return false; this.cine(shotPose(p, this.en.canvas.clientHeight || innerHeight)); this.d.app.say(`${p.name} · ${p.area}`); return true; }
-  private hash() { return formatCameraHash(this.en.rig.goal, this.en.canvas.clientHeight || innerHeight); }
+  preset(key: string) { const p = PRESETS.find((q) => q.key === key); if (!p) return false; this.cine(shotPose(p, this.en.cssH || innerHeight)); this.d.app.say(`${p.name} · ${p.area}`); return true; }
+  private hash() { return formatCameraHash(this.en.rig.goal, this.en.cssH || innerHeight); }
   /** Keep the address in step with the camera, quietly while something else drives it. */
   private writeHash() {
     if (!document.querySelector('.boot.out') && document.querySelector('.boot')) return;
@@ -188,7 +188,7 @@ export class Extras {
     const out: (Hit & { d: number })[] = [], seen = new Set<string>(), app = this.d.app;
     const add = (id: string, d: number, name: string, kind: string, color: string, go: () => void) => { if (seen.has(id)) return; seen.add(id); out.push({ id, d, name, kind, color, go }); };
     for (const m of this.d.world.shown as any[]) { const d = Math.hypot(m.sx - x, m.sy - y); if (d < Math.max(16, m.size * 1.6)) add(m.id, d, m.ev?.title ?? m.e?.label ?? m.id, (m.e?.props?.kick as string) ?? m.layer.name, m.layer.color, () => app.select({ t: m.ev ? 'event' : 'entity', id: m.id })); }
-    const f: any = this.d.fleet, v = new THREE.Vector3(), W = this.en.canvas.clientWidth, H = this.en.canvas.clientHeight, mpp = this.en.mpp;
+    const f: any = this.d.fleet, v = new THREE.Vector3(), W = this.en.cssW, H = this.en.cssH, mpp = this.en.mpp;
     for (const t of f.visible as any[]) { v.set(t.x, t.y + 1.5 * (f.scaleOf?.(t, mpp) ?? 1), t.z).project(this.en.rig.cam); if (v.z >= 1) continue; const d = Math.hypot(((v.x + 1) / 2) * W - x, ((1 - v.y) / 2) * H - y); if (d < 18) { const p = t.e.props; add(t.e.id, d, p.route ? `${p.route}${p.to ? ' to ' + p.to : ''}` : t.e.label, p.modeName ?? layerOfEntity(t.e)?.name ?? t.kind, layerOfEntity(t.e)?.color ?? '#999', () => app.select({ t: 'entity', id: t.e.id })); } }
     const c = this.d.city?.pick(x, y); if (c) { const e = this.live.entities.get(c); if (e) add(c, 6, e.label, (e.props as any).kick ?? 'Berlin', layerOfEntity(e)?.color ?? '#999', () => app.select({ t: 'entity', id: c })); }
     return out.sort((a, b) => a.d - b.d);

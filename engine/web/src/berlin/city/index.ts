@@ -103,12 +103,12 @@ export class BerlinCity {
 
   /** The 3D thing under a screen point: a Christmas tree or beacon, a Wall piece, or the course line. */
   pick(x: number, y: number): string | null {
-    const W = this.en.canvas.clientWidth, H = this.en.canvas.clientHeight, a = this.markets.pick(x, y, W, H), b = this.wall.pick(x, y, W, H);
+    const W = this.en.cssW, H = this.en.cssH, a = this.markets.pick(x, y, W, H), b = this.wall.pick(x, y, W, H);
     const best = a && b ? (a.d <= b.d ? a : b) : a ?? b; if (best && this.live.entities.has(best.id)) return best.id;
     if (this.wall.nearCourse(x, y, W, H, cityData.wall) != null && this.live.entities.has('wall:course')) return 'wall:course';
     return null;
   }
-  private vehicle(x: number, y: number) { return !!this.o.fleet.pick(x, y, this.en.rig.cam, this.en.canvas.clientWidth, this.en.canvas.clientHeight); }
+  private vehicle(x: number, y: number) { return !!this.o.fleet.pick(x, y, this.en.rig.cam, this.en.cssW, this.en.cssH); }
   private listen() {
     const c = this.en.canvas, at = (e: MouseEvent) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; }; let t = 0;
     c.addEventListener('pointermove', (e) => { if (e.buttons || performance.now() - t < 60) return; t = performance.now(); const [x, y] = at(e); if (this.o.world.pick(x, y) || this.vehicle(x, y)) return; const W = c.clientWidth, H = c.clientHeight, m = this.markets.pick(x, y, W, H) ?? this.wall.pick(x, y, W, H); if (m) { c.classList.add('hit'); c.title = this.live.entities.get(m.id)?.label ?? ''; } });

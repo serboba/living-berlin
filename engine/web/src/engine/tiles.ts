@@ -29,6 +29,33 @@ function geom(p: Int16Array, a: Uint8Array, i: Uint16Array | Uint32Array, r: num
   return g;
 }
 
+/** Draw slots per far-building tile: enough for any pattern of masked cells (at most 8 runs among 16 cells, plus the edge). */
+const FAR_SLOTS = 9;
+/** Sort a far tile's triangles by the 1 km cell (of 16, row-major as farMasked in env.ts numbers them) their first corner
+ *  stands in; cell 16 holds anything outside the grid, which is never masked. ends[c] is where cell c's indices end. */
+export function byCell(p: Int16Array, i: Uint16Array | Uint32Array): { index: Uint16Array | Uint32Array; ends: Uint32Array } {
+  const tri = i.length / 3, cell = new Uint8Array(tri), count = new Uint32Array(17), M = 2047.9375 / 32767;
+  for (let k = 0; k < tri; k++) {
+    const v = i[k * 3] * 4, cx = Math.floor((p[v] * M + 2000) / 1000), cy = Math.floor((-p[v + 2] * M + 2000) / 1000);
+    const c = cx < 0 || cx > 3 || cy < 0 || cy > 3 ? 16 : cy * 4 + cx; cell[k] = c; count[c]++;
+  }
+  const ends = new Uint32Array(17), at = new Uint32Array(17); let o = 0; for (let c = 0; c < 17; c++) { at[c] = o; o += count[c] * 3; ends[c] = o; }
+  const out = new (i.constructor as any)(i.length) as Uint16Array | Uint32Array;
+  for (let k = 0; k < tri; k++) { const d = at[cell[k]]; out[d] = i[k * 3]; out[d + 1] = i[k * 3 + 1]; out[d + 2] = i[k * 3 + 2]; at[cell[k]] += 3; }
+  return { index: out, ends };
+}
+/** Point a far tile's slots at the runs of cells that are not masked by near tiles. */
+function farRuns(t: { objs: THREE.Object3D[] }, mask: number) {
+  const ends = (t as any).ends as Uint32Array | undefined; if (!ends) return; let slot = 0, start = -1;
+  const put = (a: number, b: number) => { if (b > a && slot < t.objs.length) ((t.objs[slot++] as THREE.Mesh).geometry).setDrawRange(a, b - a); };
+  for (let c = 0; c <= 16; c++) {
+    const on = c === 16 || !((mask >> c) & 1), from = c ? ends[c - 1] : 0;
+    if (on && start < 0) start = from; if (!on && start >= 0) { put(start, from); start = -1; }
+  }
+  if (start >= 0) put(start, ends[16]);
+  for (; slot < t.objs.length; slot++) (t.objs[slot] as THREE.Mesh).geometry.setDrawRange(0, 0);
+}
+
 /** Streams and level-of-details the baked city. */
 export class City {
   group = new THREE.Group();
@@ -96,11 +123,21 @@ export class City {
       if (s.op) { const o = new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.farov); masked(o, 'gmask'); add(o, 1); }
     } else if (t.kind === 'b' || t.kind === 'm') {
       const o = new THREE.Mesh(geom(s.p, s.a, s.i, R + 200), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; } (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t);
-    } else if (t.kind === 'l') { const o = new THREE.Mesh(geom(s.p, s.a, s.i, R), this.mats.bldFar); masked(o, 'bmask'); add(o, 7, true); (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t); }
+    } else if (t.kind === 'l') {
+      // Far buildings, 4 km a tile. Where a near 1 km tile is loaded its own buildings show and these are masked off. The
+      // triangles are sorted by 1 km cell, so a masked cell is not drawn at all (its vertices would cost as much as the
+      // visible ones): a few slots, each one run of unmasked cells, share the tile's buffers (see farRuns).
+      const { index, ends } = byCell(s.p, s.i), base = geom(s.p, s.a, index, R); (t as any).ends = ends; const geos: THREE.BufferGeometry[] = [];
+      for (let k = 0; k < FAR_SLOTS; k++) {
+        const g = k === 0 ? base : new THREE.BufferGeometry(); if (k) { for (const [n, a] of Object.entries(base.attributes)) g.setAttribute(n, a); g.setIndex(base.index); g.boundingSphere = base.boundingSphere; }
+        const o = new THREE.Mesh(g, this.mats.bldFar); masked(o, 'bmask'); add(o, 7, true); geos.push(g); if (k === 0) (t as any).bmesh = o;
+      }
+      (t as any).geos = geos; (t as any).dated = false; if (this.yearOn) void this.dated(t);
+    }
     else if (t.kind === 't') {
       if (s.t) {
         const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.treeGeo[0].getAttribute('position')); g.setAttribute('inst', once(new THREE.InstancedBufferAttribute(s.t, 4, true))); g.instanceCount = s.t.length / 4; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 20, 0), R);
-        const o = new THREE.Mesh(g, treeMaterial); o.position.set(t.cx, 0, t.cz); o.renderOrder = 8; o.visible = false; o.matrixAutoUpdate = false; o.updateMatrix(); o.userData.cast = true; o.userData.depth = treeDepth; o.userData.n = s.t.length / 4; this.group.add(o); t.objs.push(o); o.updateMatrixWorld(true);
+        const o = new THREE.Mesh(g, treeMaterial); o.position.set(t.cx, 0, t.cz); o.renderOrder = 8; o.visible = false; o.matrixAutoUpdate = false; o.updateMatrix(); o.userData.cast = true; o.userData.depth = treeDepth; o.userData.n = s.t.length / 4; o.userData.lowPos = this.treeGeo[1].getAttribute('position'); /* shadows draw the 20-triangle crown: a tree is a few texels in the shadow map */ this.group.add(o); t.objs.push(o); o.updateMatrixWorld(true);
       }
       if (s.l) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', once(new THREE.BufferAttribute(s.l, 4, true))); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 20 / SC, 0), R / SC);
@@ -158,7 +195,7 @@ export class City {
       const [tx, ty] = k.split('_').map(Number), cx = tx * 4000 + 2000, cz = -(ty * 4000 + 2000); sph.center.set(cx, 60, cz); sph.radius = 3000;
       const full = (kind === 'f' ? gmask : bmask).get(k) ?? 0; if (!frustum.intersectsSphere(sph)) continue;
       const d = Math.hypot(cp.x - cx, cp.y, cp.z - cz), t = this.get(kind, tx, ty)!; this.want(t, d * 0.5 + (kind === 'l' ? 3000 : 0)); (t as any).gmask = (t as any).bmask = full;
-      if (t.state === 2 && full < 65535) { for (const o of t.objs) { o.visible = true; if (kind === 'l' && d < MID * 1.6) this.casters.push(o); } } else if (t.state !== 2) miss++;
+      if (t.state === 2 && full < 65535) { if (kind === 'l') farRuns(t, full); for (const o of t.objs) { if (kind === 'l' && (o as THREE.Mesh).geometry.drawRange.count === 0) continue; o.visible = true; if (kind === 'l' && d < MID * 1.6) this.casters.push(o); } } else if (t.state !== 2) miss++;
     }
     // Distant terrain and skyline are small. Once the first view is in, fetch all of it so no flight ever outruns the ground.
     if (this.loadedOnce && q >= 0.7 && this.queue.length === 0 && this.inflight < 3) for (const kind of ['f', 'l'] as const) { let n = 0; for (const k of this.have[kind]) { const [tx, ty] = k.split('_').map(Number), t = this.get(kind, tx, ty)!; if (t.state === 0 && n++ < 2) this.want(t, 9e5); else if (t.state !== 0) t.used = this.frame; } }
@@ -191,7 +228,7 @@ export class City {
     try {
       const r = await cityFetch(`/city/years/${t.kind}/${key}.bin?v=${this.yearMeta!.v}`); if (!r.ok) return; const runs = new Uint16Array(await r.arrayBuffer()), n = m.geometry.getAttribute('pos4')?.count ?? 0, a = new Uint8Array(n * 4); let v = 0;
       for (let i = 0; i + 1 < runs.length && v < n; i += 2) { const y = runs[i + 1], end = Math.min(n, v + runs[i]); if (y) for (; v < end; v++) { a[v * 4] = y & 255; a[v * 4 + 1] = y >> 8; } else v = end; }
-      if ((t as any).bmesh === m) m.geometry.setAttribute('yr4', once(new THREE.BufferAttribute(a, 4, true)));
+      if ((t as any).bmesh === m) { const yr = once(new THREE.BufferAttribute(a, 4, true)); for (const g of (t as any).geos ?? [m.geometry]) g.setAttribute('yr4', yr); }
     } catch { (t as any).dated = false; }
   }
   pick(ray: THREE.Ray): { id: string; name: string; x: number; z: number; base: number; top: number; box: [number, number, number, number]; point: THREE.Vector3 } | null {

@@ -261,7 +261,7 @@ export class TransitMap {
     this.fleet.lines.visible = false;
     if (!this.colorsFromWorker && transit.routeList && this.loaded) this.recolor();
     const f = focus.get(), mpp = this.en.mpp, u = this.uni, cam = this.en.rig.cam;
-    u.uMpp.value = mpp; u.uPxK.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(1, this.en.canvas.clientHeight);
+    u.uMpp.value = mpp; u.uPxK.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(1, this.en.cssH);
     const k = 1 - Math.exp(-dt * 4);
     u.uFocusOn.value += ((f === 'all' ? 0 : 1) - u.uFocusOn.value) * k;
     const net = f !== 'all' && focus.network();
@@ -329,7 +329,7 @@ export class TransitMap {
   }
 
   private overlay(mpp: number, f: FocusId, selKey: string) {
-    const W = this.en.canvas.clientWidth, H = this.en.canvas.clientHeight, cam = this.en.rig.cam, p = this.en.rig.pose;
+    const W = this.en.cssW, H = this.en.cssH, cam = this.en.rig.cam, p = this.en.rig.pose;
     const night = U.uNight.value > 0.5 || U.uLamps.value > 0.6; this.el.classList.toggle('dark', night);
     this.labels.el.style.filter = f === 'all' ? '' : 'opacity(.35)';
     const key = [p.x.toFixed(0), p.z.toFixed(0), p.dist.toFixed(0), p.az.toFixed(1), p.tilt.toFixed(1), W, H, f, selKey, transit.stationSeq, this.trip?.d?.next ?? -1, this.app.sel?.t === 'entity' ? this.app.sel.id : ''].join('|');
@@ -464,7 +464,7 @@ export class TransitMap {
   private ease(f: FocusId) {
     const mpp = this.en.mpp, [lo, hi, to] = f === 'bikes' ? [0, 3.2, 1.6] : f === 'bus' ? [0.6, 14, 5] : [1.2, 60, 18];
     if (mpp >= lo && mpp <= hi) return;
-    const cam = this.en.rig.cam, dist = (to * this.en.canvas.clientHeight) / (2 * Math.tan((cam.fov * Math.PI) / 360));
+    const cam = this.en.rig.cam, dist = (to * this.en.cssH) / (2 * Math.tan((cam.fov * Math.PI) / 360));
     this.en.rig.flyTo({ dist }, 1.4);
   }
   private applyColorBy(_c: ColorBy) { this.lastCam = ''; }
@@ -480,7 +480,7 @@ export class TransitMap {
   getColorBy(): ColorBy { return focus.colorBy(); }
   /** The station sign nearest a screen point (CSS px), within r px: a tap on the map near a station opens the station. */
   stationAt(px: number, py: number, r = 24): { id: string; d: number } | null {
-    const cam = this.en.rig.cam, w = this.en.canvas.clientWidth, h = this.en.canvas.clientHeight, v = new THREE.Vector3();
+    const cam = this.en.rig.cam, w = this.en.cssW, h = this.en.cssH, v = new THREE.Vector3();
     let best: StationMark | null = null, bd = r * r;
     for (const s of this.placed.stations) {
       v.set(s.x, Math.max(0, this.en.city.height(s.x, s.z)) + 3, s.z).project(cam); if (v.z > 1) continue;
