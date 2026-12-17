@@ -7,7 +7,8 @@ export interface Connector<T = unknown> {
   id: string; // e.g. "vbb-gtfsrt"
   intervalMs: number; // polling interval
   attribution: string; // shown in the credits panel
-  fetch(): Promise<T>; // pull + normalize
+  /** pull + normalize. `prev` is the last good data (restored from storage after a restart), for feeds that extend it. */
+  fetch(prev?: T | null): Promise<T>;
 }
 
 export interface ConnectorState<T = unknown> {
@@ -32,7 +33,7 @@ export function newState<T>(c: Connector<T>): ConnectorState<T> {
 export async function tick<T>(c: Connector<T>, s: ConnectorState<T>): Promise<void> {
   const t0 = Date.now();
   try {
-    s.data = await c.fetch();
+    s.data = await c.fetch(s.data);
     s.updated = Date.now();
     s.lastError = null;
     console.log(`[${c.id}] ok in ${Date.now() - t0} ms`);

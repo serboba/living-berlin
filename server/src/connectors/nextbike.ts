@@ -13,19 +13,27 @@ export interface BikeData {
   lastUpdated: number; // feed's own timestamp, ms
 }
 
+/** The discovery file only lists feed URLs; it is read once a day, not on every poll. */
+let feedList: { at: number; feeds: { name: string; url: string }[] } | null = null;
+const DISCOVERY_MS = 24 * 3600_000;
+
 export const nextbike: Connector<BikeData> = {
   id: 'nextbike',
-  intervalMs: 60_000,
+  // Dock counts change slowly; every 5 minutes is plenty for a map (was every minute, with the discovery file each time).
+  intervalMs: 5 * 60_000,
   attribution: 'Bike share: nextbike Berlin (GBFS, CC0 1.0)',
   async fetch() {
-    const disc = await getJson<any>(DISCOVERY);
-    const feeds: { name: string; url: string }[] = (disc.data.en ?? disc.data.de ?? Object.values(disc.data)[0]).feeds;
+    if (!feedList || Date.now() - feedList.at > DISCOVERY_MS) {
+      const disc = await getJson<any>(DISCOVERY);
+      feedList = { at: Date.now(), feeds: (disc.data.en ?? disc.data.de ?? Object.values(disc.data)[0]).feeds };
+    }
+    const feeds = feedList.feeds;
     const url = (n: string) => feeds.find((f) => f.name === n)?.url;
     const [info, status, free] = await Promise.all([
       getJson<any>(url('station_information')!),
       getJson<any>(url('station_status')!),
       url('free_bike_status') ? getJson<any>(url('free_bike_status')!) : Promise.resolve(null),
-    ]);
+    ]).catch((e) => { feedList = null; /* the feed URLs may have moved: read the discovery file again next time */ throw e; });
     const st = new Map<string, any>(status.data.stations.map((s: any) => [s.station_id, s]));
     const stations: BikeData['stations'] = [];
     let bikesAtStations = 0;

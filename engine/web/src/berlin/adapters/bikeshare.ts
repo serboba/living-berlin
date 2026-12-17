@@ -57,7 +57,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const nextbike = defineAdapter<[BikeData]>({
   id: 'bikes',
   urls: ['/api/bikes'],
-  intervalMs: 60e3,
+  intervalMs: 150e3, // the Worker refreshes it every 5 min
   map([f], { now }) {
     if (!f?.data) return f ? { entities: [] } : undefined;
     const d = f.data, t = d.lastUpdated || f.updated || now, exp = now + 20 * 60e3;
@@ -71,7 +71,7 @@ const nextbike = defineAdapter<[BikeData]>({
   record: {
     name: 'Bike share: nextbike Berlin', provider: 'nextbike GmbH (GBFS 2.x, network "bn"), via the Living Berlin Worker', category: 'streets',
     docs: 'https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/gbfs.json', license: 'CC0 1.0 (credited anyway)', dataType: 'GBFS JSON',
-    updateFrequency: 'Worker polls every 60 s', limitations: 'Bikes parked outside a station are grouped into 250 m cells; GBFS bike ids change after every rental.',
+    updateFrequency: 'Worker polls every 5 min', limitations: 'Bikes parked outside a station are grouped into 250 m cells; GBFS bike ids change after every rental.',
   },
 });
 

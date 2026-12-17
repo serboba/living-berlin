@@ -1,7 +1,8 @@
 // River and canal water levels in Berlin: PEGELONLINE (Wasserstraßen- und Schifffahrtsverwaltung des Bundes, WSV).
 // https://www.pegelonline.wsv.de/webservice/guideRestapi — licence DL-DE->Zero-2.0 (no attribution required; we credit
-// anyway). Gauges report every 15 minutes, so we poll every 15 minutes: one station list (with current value and the
-// characteristic values MNW/MW/MHW) plus one small 6-hour history request per Berlin gauge for the trend.
+// anyway). Gauges report every 15 minutes, so we poll every 15 minutes with ONE request: the station list (current value
+// and the characteristic values MNW/MW/MHW). The 6-hour history for the trend is grown from those polls; a gauge's own
+// history is only downloaded when we have none or a gap (first start, a long sleep), not on every poll.
 import type { Connector } from '../core/connector.ts';
 import { BERLIN, distM, inBerlin } from '../../../shared/geo.ts';
 import { getJsonOk, num, sleep, slopePerHour, str, titleCase } from './_nature-util.ts';
@@ -153,24 +154,41 @@ const pegelonline: Connector<RiversData> = {
   id: 'pegelonline',
   intervalMs: 15 * 60_000,
   attribution: 'Water levels: PEGELONLINE, Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), DL-DE Zero 2.0',
-  async fetch() {
+  async fetch(prev) {
     const { gauges, waterTemp } = normalizeStations(await getJsonOk<any[]>(LIST_URL, 30_000));
     if (!gauges.length) throw new Error('no PEGELONLINE gauges inside Berlin');
-    const now = Date.now();
-    // History for the trend: one small request per gauge, one after another (≈20 requests per 15 min).
+    const now = Date.now(), before = new Map((prev?.gauges ?? []).map((g) => [g.id, g.history ?? []]));
     for (const g of gauges) {
-      try {
-        g.history = normalizeHistory(await getJsonOk<any[]>(`${BASE}/stations/${g.id}/W/measurements.json?start=PT${HISTORY_HOURS}H`, 15_000));
-        const tr = trendOf(g.history, now);
-        g.trendCmH = tr.cmH;
-        g.trend = tr.trend;
-      } catch (e) {
-        console.warn(`[pegelonline] history for ${g.name}: ${e instanceof Error ? e.message : e}`);
+      let h = grow(before.get(g.id) ?? [], [Date.parse(g.t), g.level], now);
+      if (needsBackfill(h, now)) {
+        try {
+          h = normalizeHistory(await getJsonOk<any[]>(`${BASE}/stations/${g.id}/W/measurements.json?start=PT${HISTORY_HOURS}H`, 15_000));
+        } catch (e) {
+          console.warn(`[pegelonline] history for ${g.name}: ${e instanceof Error ? e.message : e}`);
+        }
+        await sleep(150);
       }
-      await sleep(150);
+      g.history = h;
+      const tr = trendOf(h, now);
+      g.trendCmH = tr.cmH;
+      g.trend = tr.trend;
     }
     return { gauges, waterTemp };
   },
 };
+
+/** Add the current reading to the kept history and drop what is older than the window. */
+export function grow(history: [number, number][], point: [number, number], nowMs: number): [number, number][] {
+  const out = history.filter(([t]) => t >= nowMs - HISTORY_HOURS * 3_600_000 && t !== point[0]);
+  if (Number.isFinite(point[0])) out.push(point);
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** Download a gauge's history only when the kept one cannot give a trend: too short, or with a gap of over an hour. */
+export function needsBackfill(history: [number, number][], nowMs: number): boolean {
+  if (history.length < 3 || history[0][0] > nowMs - 2 * 3_600_000) return true;
+  for (let i = 1; i < history.length; i++) if (history[i][0] - history[i - 1][0] > 3_600_000) return true;
+  return false;
+}
 
 export default pegelonline;

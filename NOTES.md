@@ -1124,3 +1124,16 @@ Still to do, in order:
   - Every vehicle marker has a slow pulse.
 - **Tours as films:** the tour bar's Back and Next restart the film from that stop (`Extras.film(tourId, from)`). Before, the film's own timeline kept the camera where it was.
 - **Planes when adsb.lol is over quota:** the Worker serves its last snapshot. The browser now keeps dead-reckoning each plane on its last track, speed and climb for up to 15 minutes (was about 7), marked "estimated", and drops planes that fly more than 75 km out.
+
+## Fewer upstream requests (nextbike, PEGELONLINE) and a full source list in the README
+
+- nextbike: the Worker polled every 60 s and read the GBFS discovery file every time (4 requests a minute). Now every
+  5 min, with the discovery file cached for a day (re-read if a feed request fails): about 0.6 requests a minute.
+  The browser asks our Worker every 150 s instead of 60 s.
+- PEGELONLINE: each 15-min poll made one station-list request plus one 6-h history request per Berlin gauge (~21).
+  Connectors now get their last good data (`fetch(prev)`, restored from Durable Object storage after a restart), and
+  the river feed grows the 6-h history from the station list's current readings. A gauge's history is only
+  downloaded when the kept one is too short or has a gap of over an hour (first start, a long sleep). Normal polls:
+  one request per 15 min.
+- README: the source table listed 3 sources. It now lists every live feed with its host and polling interval, and
+  every baked dataset; DATA_LICENSES.md stays the licence reference.

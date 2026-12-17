@@ -1,7 +1,7 @@
 // Normalisers for the nature/sky plug-in feeds (rivers, air, power, space, warnings) and the orbit maths.
 // Fixtures are trimmed from live responses fetched on 2026-12-13.
 import { describe, expect, it } from 'vitest';
-import { normalizeHistory, normalizeStations, trendOf } from '../server/src/feeds/rivers.ts';
+import { grow, needsBackfill, normalizeHistory, normalizeStations, trendOf } from '../server/src/feeds/rivers.ts';
 import { berlinLocalMs, buildAir, eaqiBand, latestByStation, lqiByStation, normalizeStationList, ubaIdsByEuCode, ubaLatest } from '../server/src/feeds/air.ts';
 import { normalizePower, normalizePrice } from '../server/src/feeds/power.ts';
 import { buildSpace, checksumOk, parseTle } from '../server/src/feeds/space.ts';
@@ -33,6 +33,20 @@ const pegelList = [
 ];
 
 describe('rivers (PEGELONLINE)', () => {
+  it('grows the kept history from each poll and only backfills when it cannot give a trend', () => {
+    const now = Date.parse('2026-12-17T12:00:00Z'), q = 15 * 60_000;
+    const full: [number, number][] = Array.from({ length: 24 }, (_, i) => [now - (24 - i) * q, 100 + i]);
+    expect(needsBackfill([], now)).toBe(true);
+    expect(needsBackfill(full.slice(-4), now)).toBe(true); // only an hour kept
+    const h = grow(full, [now, 130], now);
+    expect(h.length).toBe(25); // 6 h of 15-min readings plus the new one
+    expect(h[h.length - 1]).toEqual([now, 130]);
+    expect(grow(h, [now, 130], now).length).toBe(25);
+    expect(grow(h, [now + q, 131], now + q).length).toBe(25); // the oldest falls out of the window // the same reading twice is kept once
+    expect(needsBackfill(h, now)).toBe(false);
+    expect(needsBackfill(h.filter(([t]) => t < now - 3 * 3_600_000 || t > now - 1.5 * 3_600_000), now)).toBe(true); // a gap
+  });
+
   it('keeps Berlin gauges, characteristic values, lock pairs and absolute surface', () => {
     const { gauges, waterTemp } = normalizeStations(pegelList);
     expect(gauges.map((g) => g.name)).toEqual(['Berlin-Köpenick', 'Berlin-Mühlendamm OP', 'Berlin-Mühlendamm UP']);

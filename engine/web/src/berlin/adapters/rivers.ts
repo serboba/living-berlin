@@ -63,7 +63,7 @@ export default defineAdapter<[RiversData]>({
   record: {
     name: 'River and canal levels (PEGELONLINE)', provider: 'Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE, via the Living Berlin Worker', category: 'water',
     docs: 'https://www.pegelonline.wsv.de/webservice/guideRestapi', license: 'dl-de/zero-2.0 (no conditions; credited anyway)', dataType: 'REST JSON',
-    updateFrequency: 'gauges report every 15 min; the Worker polls every 15 min',
+    updateFrequency: 'gauges report every 15 min; the Worker polls the station list every 15 min (one request) and grows the 6 h trend itself',
     limitations: 'Federal waterways only (Spree, Havel, Landwehrkanal, Dahme, canals). The scene\'s water surface stays at its baked height; real levels are on the cards.',
   },
 });
