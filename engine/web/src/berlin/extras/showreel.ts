@@ -124,6 +124,8 @@ export class Showreel {
     let t: any; addEventListener('pointermove', () => { if (!this.run) return; this.ctl.classList.add('on'); clearTimeout(t); t = setTimeout(() => this.ctl.classList.remove('on'), 1800); });
   }
   get playing() { return !!this.run; }
+  /** For recording: a fixed light hour in place of the real one (null: the real time of day), and scenes to leave out by title. */
+  dayLight: number | null = null; skip = new Set<string>();
   get scene() { return this.run ? this.run.i : -1; }
 
   start() {
@@ -150,7 +152,7 @@ export class Showreel {
   go(i: number) {
     const d = this.d, rig = d.en.rig; i = Math.max(0, i);
     for (; i < SCENES.length; i++) {
-      const sc = SCENES[i], ctx: Ctx = { d }; const b = typeof sc.shot === 'function' ? sc.shot(ctx) : sc.shot; if (!b) continue;
+      const sc = SCENES[i], ctx: Ctx = { d }; if (this.skip.has(sc.title)) continue; const b = typeof sc.shot === 'function' ? sc.shot(ctx) : sc.shot; if (!b) continue;
       rig.stopFollow(); rig.drift = 0; this.apply(lookAt(i));
       const a = { ...rig.pose } as CamPose, T = i === 0 && !this.run ? 3 : Math.max(1.8, flightSeconds(a, b) * FLY);
       this.run = { i, ctx, phase: 'fly', t: 0, T, a, b, hop: hopFor(a, b), hold: sc.hold * HOLD, orbit: sc.orbit ?? 0, followed: false };
@@ -169,7 +171,7 @@ export class Showreel {
     if (ch) d.layersChanged();
     if (l.focus) focus.set(l.focus);
     if (l.past !== undefined) d.past()?.show(l.past);
-    if (l.light !== undefined) d.clock.setLight(l.light);
+    if (l.light !== undefined) d.clock.setLight(l.light ?? this.dayLight);
     if (l.trails !== undefined) d.fleet.trails = l.trails;
     AIR.clear = !l.weather;
   }
