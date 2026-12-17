@@ -46,15 +46,21 @@ const pickTrack = (c: Ctx, ok: (t: Track) => boolean) => {
 const lineName = (t: Track | undefined) => { const p = (t?.e.props ?? {}) as any, n = p.line ?? p.route; return n ? `${/^\d/.test(n) ? 'Tram ' + n : n}${p.to ? ' to ' + p.to : ''}` : 'A train'; };
 /** HEISSA HOLZMARKT → Heissa Holzmarkt */
 const tidy = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : s);
+/** "Right now 412 trains are running" (or how quiet the night is) for a mode, from the live fleet. */
+const running = (c: Ctx, mode: string, noun: string) => {
+  let n = 0; for (const t of c.d.fleet.tracks.values()) if (t.e.props.mode === mode) n++;
+  const h = new Date().toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: 'numeric', hour12: false }), night = +h < 5;
+  return n ? `Right now ${n} ${noun}${n === 1 ? ' is' : 's are'} running${night ? ' (it is night in Berlin)' : ''}` : `No ${noun}s are running at this hour`;
+};
 const rail = (t: Track) => (t.kind === 'subway' || t.kind === 'lightrail') && t.u !== 1;
 
 export const SCENES: Scene[] = [
   { title: 'Living Berlin', text: 'A live 3D model of the city. Every train, tram, bus and plane you will see is real, moving where it is right now.', shot: P(13.404, 52.507, 26000, 352, 40), hold: 8, orbit: 0.6, look: { focus: 'all', past: null, light: null, off: CLUTTER } },
   { title: 'Alexanderplatz', text: 'The Fernsehturm, 368 m, built by East Berlin in 1969. The buildings come from Berlin’s official 3D city model.', shot: P(13.4094, 52.5208, 1900, 32, 12), hold: 9, orbit: 1.6 },
-  { title: 'U-Bahn', text: 'Nine lines, 175 stations. Each train is placed from the VBB timetable and its live delay, every few seconds.', shot: P(13.39, 52.505, 17000, 0, 52), hold: 9, orbit: 0.8, look: { focus: 'ubahn' } },
-  { title: 'S-Bahn', text: 'The Ring around the centre and the Stadtbahn straight through it: Berlin’s backbone.', shot: P(13.39, 52.505, 21000, 15, 55), hold: 8, orbit: 0.8, look: { focus: 'sbahn' } },
-  { title: 'Trams', text: 'Almost all of them in the East. West Berlin tore its trams out; the East kept them.', shot: P(13.45, 52.53, 15000, 20, 52), hold: 8, orbit: 0.8, look: { focus: 'tram' } },
-  { title: 'Buses', text: 'Around 150 lines reach where the rails do not, day and night.', shot: P(13.38, 52.5, 18000, 10, 50), hold: 7, orbit: 0.8, look: { focus: 'bus' } },
+  { title: 'U-Bahn', text: (c) => `Nine lines, 175 stations. ${running(c, 'ubahn', 'train')}, each placed from the VBB timetable and its live delay.`, shot: P(13.39, 52.508, 12500, 0, 50), hold: 9, orbit: 0.8, look: { focus: 'ubahn' } },
+  { title: 'S-Bahn', text: (c) => `The Ring around the centre and the Stadtbahn straight through it. ${running(c, 'sbahn', 'train')}.`, shot: P(13.40, 52.51, 15000, 15, 50), hold: 8, orbit: 0.8, look: { focus: 'sbahn' } },
+  { title: 'Trams', text: (c) => `Almost all in the East: West Berlin tore its trams out. ${running(c, 'tram', 'tram')}.`, shot: P(13.44, 52.53, 11000, 20, 50), hold: 8, orbit: 0.8, look: { focus: 'tram' } },
+  { title: 'Buses', text: (c) => `Around 150 lines reach where the rails do not. ${running(c, 'bus', 'bus')}.`, shot: P(13.38, 52.505, 12000, 10, 48), hold: 7, orbit: 0.8, look: { focus: 'bus' } },
   {
     title: 'Riding along', text: (c) => `${lineName(c.pick)}, live. Its line colour, the stops ahead and its delay are in the card when you click any vehicle.`,
     shot: (c) => { const t = pickTrack(c, (t) => rail(t) && near(t, 5000)); return t ? { x: t.x, z: t.z, dist: 700, az: t.hd + 40, tilt: 26 } : null; },
