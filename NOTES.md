@@ -1161,3 +1161,10 @@ Measured headless (SwiftShader, Medium tier, 1100×650, Mitte at 3 km, 15:30 lig
 
 Screenshots before/after at the same pose are identical apart from live labels. There is no GPU here, so the fps
 effect on real hardware is not measured; the honest expectation is "noticeably smoother on integrated GPUs", not 100×.
+
+## Cloudflare Web Analytics
+
+The Pages project had Web Analytics switched on (site tag f5315df7…), but nothing was recorded: the one-click
+injection does not reach HTML served through Pages Functions. The beacon is now in the `<head>` of both pages
+(engine/web/index.html and web/index.html for /classic/). Aggregate only: page views, visits, referrers, countries,
+devices, Core Web Vitals; no cookies, no per-person data. The token is public by design.
